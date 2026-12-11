@@ -82,7 +82,7 @@ export default function ImportModal({ isOpen, onClose, onImportDeck }) {
     setLoading(true);
     setError('');
     try {
-      const res = await fetch('/szocialpolitika-minta.xlsx');
+      const res = await fetch(`${import.meta.env.BASE_URL}szocialpolitika-minta.xlsx`);
       if (!res.ok) throw new Error('A mintafájl nem található.');
       const buffer = await res.arrayBuffer();
       const data = parseSpreadsheetBuffer(buffer, 'Szociálpolitikai fogalmak');

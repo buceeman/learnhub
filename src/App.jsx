@@ -123,7 +123,7 @@ export default function App() {
   const handleQuickLoadSample = async () => {
     setSampleLoading(true);
     try {
-      const res = await fetch('/szocialpolitika-minta.xlsx');
+      const res = await fetch(`${import.meta.env.BASE_URL}szocialpolitika-minta.xlsx`);
       const buffer = await res.arrayBuffer();
       const parsed = parseSpreadsheetBuffer(buffer, 'Szociálpolitikai fogalmak');
       const sheetName = parsed.sheetNames[0];
