@@ -1,5 +1,14 @@
 import React, { useState, useMemo } from 'react';
-import { Send, Sparkles, CheckCircle2, XCircle, ArrowRight, Loader2, Cpu } from 'lucide-react';
+import {
+  Send,
+  Sparkles,
+  CheckCircle2,
+  XCircle,
+  ArrowRight,
+  ArrowLeftRight,
+  Loader2,
+  Cpu,
+} from 'lucide-react';
 import { calculateSM2, evaluateHungarianAnswerLocal } from '../utils/sm2';
 import { evaluateAnswerWithAI } from '../utils/gemini';
 
@@ -13,6 +22,7 @@ export default function ActiveRecallMode({
   onOpenSettings,
 }) {
   const [index, setIndex] = useState(0);
+  const [reverseMode, setReverseMode] = useState(false);
   const [answer, setAnswer] = useState('');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
@@ -34,6 +44,11 @@ export default function ActiveRecallMode({
 
   if (!card) return null;
 
+  const evaluateLocally = () =>
+    reverseMode
+      ? evaluateHungarianAnswerLocal(answer, card.term, '')
+      : evaluateHungarianAnswerLocal(answer, card.definition, card.term);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!answer.trim() || loading) return;
@@ -47,9 +62,10 @@ export default function ActiveRecallMode({
           term: card.term,
           expectedDefinition: card.definition,
           userAnswer: answer,
+          reverseMode,
         });
       } else {
-        evaluation = evaluateHungarianAnswerLocal(answer, card.definition, card.term);
+        evaluation = evaluateLocally();
       }
 
       const normalizedEval = {
@@ -61,7 +77,7 @@ export default function ActiveRecallMode({
       onUpdateCard(deck.id, card.id, { sm2: calculateSM2(card.sm2, quality) });
     } catch (err) {
       // Fallback to local evaluation if AI call fails
-      const fallback = evaluateHungarianAnswerLocal(answer, card.definition, card.term);
+      const fallback = evaluateLocally();
       setResult(fallback);
       setError(`AI értékelés sikertelen (${err.message}), helyi kiértékelés használva.`);
     } finally {
@@ -74,6 +90,13 @@ export default function ActiveRecallMode({
     setResult(null);
     setError('');
     setIndex((i) => (i + 1 >= sessionCardIds.length ? 0 : i + 1));
+  };
+
+  const handleToggleDirection = () => {
+    setReverseMode((r) => !r);
+    setAnswer('');
+    setResult(null);
+    setError('');
   };
 
   return (
@@ -111,20 +134,44 @@ export default function ActiveRecallMode({
             )}
           </button>
         </div>
+
+        <div className="study-toggles">
+          <button
+            type="button"
+            className={`btn btn-sm ${reverseMode ? 'btn-primary' : 'btn-ghost'}`}
+            onClick={handleToggleDirection}
+            title="Irány megfordítása"
+          >
+            <ArrowLeftRight size={14} />
+            {reverseMode ? 'Definíció → Fogalom' : 'Fogalom → Definíció'}
+          </button>
+        </div>
       </div>
 
       <div className="recall-card">
-        <span className="card-side-badge">Aktív felidézés — Írd le saját szavaiddal</span>
-        <h2 className="recall-term">{card.term}</h2>
+        <span className="card-side-badge">
+          {reverseMode
+            ? 'Aktív felidézés — Nevezd meg a fogalmat'
+            : 'Aktív felidézés — Írd le saját szavaiddal'}
+        </span>
+        <h2 className={reverseMode ? 'quiz-prompt-example' : 'recall-term'}>
+          {reverseMode ? card.definition : card.term}
+        </h2>
         <p className="recall-instruction">
-          Mit jelent ez a fogalom? Fogalmazd meg röviden magyarul, emlékezetből!
+          {reverseMode
+            ? 'Melyik fogalomhoz tartozik ez a definíció? Írd le a fogalom nevét!'
+            : 'Mit jelent ez a fogalom? Fogalmazd meg röviden magyarul, emlékezetből!'}
         </p>
 
         <form onSubmit={handleSubmit} className="recall-form">
           <textarea
             className="recall-textarea"
-            rows={4}
-            placeholder="Írd ide a definíciót saját szavaiddal..."
+            rows={reverseMode ? 2 : 4}
+            placeholder={
+              reverseMode
+                ? 'Írd ide a fogalom nevét...'
+                : 'Írd ide a definíciót saját szavaiddal...'
+            }
             value={answer}
             onChange={(e) => setAnswer(e.target.value)}
             disabled={!!result || loading}
@@ -139,7 +186,9 @@ export default function ActiveRecallMode({
                   setResult({
                     score: 0,
                     isCorrect: false,
-                    feedback: 'Kihagyva — nézd át a definíciót!',
+                    feedback: reverseMode
+                      ? 'Kihagyva — nézd meg a helyes fogalmat!'
+                      : 'Kihagyva — nézd át a definíciót!',
                     missingKeyPoints: [],
                   });
                 }}
@@ -190,8 +239,12 @@ export default function ActiveRecallMode({
             )}
 
             <div className="expected-box">
-              <span className="example-label">Elvárt definíció</span>
-              <p>{card.definition}</p>
+              <span className="example-label">
+                {reverseMode ? 'Elvárt fogalom' : 'Elvárt definíció'}
+              </span>
+              <p>
+                {reverseMode ? <strong>{card.term}</strong> : card.definition}
+              </p>
               {card.example && (
                 <p className="expected-example">
                   <strong>Példa:</strong> {card.example}
