@@ -8,9 +8,19 @@ import {
   ArrowLeftRight,
   Loader2,
   Cpu,
+  Shuffle,
 } from 'lucide-react';
 import { calculateSM2, evaluateHungarianAnswerLocal } from '../utils/sm2';
 import { evaluateAnswerWithAI } from '../utils/gemini';
+
+function shuffleIds(ids) {
+  const copy = [...ids];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
 
 export default function ActiveRecallMode({
   deck,
@@ -23,6 +33,7 @@ export default function ActiveRecallMode({
 }) {
   const [index, setIndex] = useState(0);
   const [reverseMode, setReverseMode] = useState(false);
+  const [shuffleSeed, setShuffleSeed] = useState(0);
   const [answer, setAnswer] = useState('');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
@@ -33,11 +44,12 @@ export default function ActiveRecallMode({
   // Freeze queue order for the current deck session so updating SM-2 on submit
   // doesn't re-sort the array and jump to a different card while viewing feedback.
   const sessionCardIds = useMemo(() => {
-    return [...deck.cards]
+    const ids = [...deck.cards]
       .sort((a, b) => (a.sm2?.nextReview || 0) - (b.sm2?.nextReview || 0))
       .map((c) => c.id);
+    return shuffleSeed > 0 ? shuffleIds(ids) : ids;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deck.id]);
+  }, [deck.id, shuffleSeed]);
 
   const currentCardId = sessionCardIds[index % Math.max(1, sessionCardIds.length)];
   const card = deck.cards.find((c) => c.id === currentCardId) || deck.cards[0];
@@ -136,6 +148,21 @@ export default function ActiveRecallMode({
         </div>
 
         <div className="study-toggles">
+          <button
+            type="button"
+            className={`btn btn-sm ${shuffleSeed > 0 ? 'btn-primary' : 'btn-ghost'}`}
+            onClick={() => {
+              setShuffleSeed((s) => s + 1);
+              setIndex(0);
+              setAnswer('');
+              setResult(null);
+              setError('');
+            }}
+            title="Fogalmak véletlenszerű keverése"
+          >
+            <Shuffle size={14} />
+            Keverés
+          </button>
           <button
             type="button"
             className={`btn btn-sm ${reverseMode ? 'btn-primary' : 'btn-ghost'}`}

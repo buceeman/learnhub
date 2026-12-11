@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { CheckCircle2, XCircle, ArrowRight, RotateCcw, Trophy } from 'lucide-react';
+import { CheckCircle2, XCircle, ArrowRight, RotateCcw, Trophy, Shuffle } from 'lucide-react';
 import { calculateSM2 } from '../utils/sm2';
 
 function buildQuizQuestions(cards, quizType, count = 10) {
@@ -142,6 +142,15 @@ export default function QuizMode({ deck, onUpdateCard }) {
         </div>
 
         <div className="study-toggles">
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            onClick={() => restart(quizType, questionCount)}
+            title="Kérdések újrakeverése"
+          >
+            <Shuffle size={14} />
+            Keverés
+          </button>
           <select
             aria-label="Kérdések száma"
             className="text-input quiz-count-select"

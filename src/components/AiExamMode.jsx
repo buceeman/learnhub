@@ -8,6 +8,7 @@ import {
   ArrowRight,
   RotateCcw,
   AlertCircle,
+  Shuffle,
 } from 'lucide-react';
 import { generateExamScenariosWithAI } from '../utils/gemini';
 
@@ -141,7 +142,7 @@ export default function AiExamMode({ deck, apiKey, model, onOpenSettings }) {
           </span>
         </div>
         <button className="btn btn-sm btn-ghost" onClick={handleGenerate}>
-          <RotateCcw size={14} /> Újragenerálás
+          <Shuffle size={14} /> Keverés és újragenerálás
         </button>
       </div>
 

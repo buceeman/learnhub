@@ -6,9 +6,19 @@ import {
   CheckCircle2,
   Loader2,
   Lightbulb,
+  Shuffle,
 } from 'lucide-react';
 import { calculateSM2, formatIntervalHu } from '../utils/sm2';
 import { generateMnemonicWithAI } from '../utils/gemini';
+
+function shuffleArray(arr) {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
 
 export default function FlashcardMode({
   deck,
@@ -19,6 +29,7 @@ export default function FlashcardMode({
 }) {
   const [reverseMode, setReverseMode] = useState(false);
   const [studyAll, setStudyAll] = useState(false);
+  const [shuffleSeed, setShuffleSeed] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [sessionIndex, setSessionIndex] = useState(0);
   const [completedCount, setCompletedCount] = useState(0);
@@ -29,13 +40,16 @@ export default function FlashcardMode({
   const queue = useMemo(() => {
     const now = Date.now();
     const due = deck.cards.filter((c) => (c.sm2?.nextReview || 0) <= now);
-    if (studyAll || due.length === 0) {
-      return [...deck.cards].sort(
-        (a, b) => (a.sm2?.nextReview || 0) - (b.sm2?.nextReview || 0)
-      );
+    const base =
+      studyAll || due.length === 0
+        ? [...deck.cards]
+        : [...due];
+
+    if (shuffleSeed > 0) {
+      return shuffleArray(base);
     }
-    return due.sort((a, b) => (a.sm2?.nextReview || 0) - (b.sm2?.nextReview || 0));
-  }, [deck.cards, studyAll]);
+    return base.sort((a, b) => (a.sm2?.nextReview || 0) - (b.sm2?.nextReview || 0));
+  }, [deck.cards, studyAll, shuffleSeed]);
 
   const currentCard = queue[sessionIndex % Math.max(1, queue.length)];
 
@@ -138,6 +152,18 @@ export default function FlashcardMode({
           >
             <ArrowLeftRight size={14} />
             {reverseMode ? 'Definíció → Fogalom' : 'Fogalom → Definíció'}
+          </button>
+          <button
+            className={`btn btn-sm ${shuffleSeed > 0 ? 'btn-primary' : 'btn-ghost'}`}
+            onClick={() => {
+              setShuffleSeed((s) => s + 1);
+              setSessionIndex(0);
+              setFlipped(false);
+            }}
+            title="Kártyák véletlenszerű keverése"
+          >
+            <Shuffle size={14} />
+            Keverés
           </button>
           <button
             className={`btn btn-sm ${studyAll ? 'btn-primary' : 'btn-ghost'}`}

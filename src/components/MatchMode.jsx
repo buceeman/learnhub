@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { RotateCcw, Timer, Trophy } from 'lucide-react';
+import { RotateCcw, Timer, Trophy, Shuffle } from 'lucide-react';
 
 function createPairs(cards, pairCount = 6) {
   const chosen = [...cards].sort(() => Math.random() - 0.5).slice(0, pairCount);
@@ -100,8 +100,8 @@ export default function MatchMode({ deck }) {
             Hibák: <strong>{mistakes}</strong>
           </span>
         </div>
-        <button className="btn btn-sm btn-ghost" onClick={restart}>
-          <RotateCcw size={14} /> Új kör
+        <button className="btn btn-sm btn-ghost" onClick={restart} title="Új véletlen párok keverése">
+          <Shuffle size={14} /> Keverés / Új kör
         </button>
       </div>
 
