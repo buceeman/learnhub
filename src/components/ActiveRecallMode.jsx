@@ -20,13 +20,17 @@ export default function ActiveRecallMode({
 
   const aiActive = Boolean(apiKey) && useAiGrading;
 
-  const cards = useMemo(() => {
-    return [...deck.cards].sort(
-      (a, b) => (a.sm2?.nextReview || 0) - (b.sm2?.nextReview || 0)
-    );
-  }, [deck.cards]);
+  // Freeze queue order for the current deck session so updating SM-2 on submit
+  // doesn't re-sort the array and jump to a different card while viewing feedback.
+  const sessionCardIds = useMemo(() => {
+    return [...deck.cards]
+      .sort((a, b) => (a.sm2?.nextReview || 0) - (b.sm2?.nextReview || 0))
+      .map((c) => c.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deck.id]);
 
-  const card = cards[index % Math.max(1, cards.length)];
+  const currentCardId = sessionCardIds[index % Math.max(1, sessionCardIds.length)];
+  const card = deck.cards.find((c) => c.id === currentCardId) || deck.cards[0];
 
   if (!card) return null;
 
@@ -69,7 +73,7 @@ export default function ActiveRecallMode({
     setAnswer('');
     setResult(null);
     setError('');
-    setIndex((i) => (i + 1 >= cards.length ? 0 : i + 1));
+    setIndex((i) => (i + 1 >= sessionCardIds.length ? 0 : i + 1));
   };
 
   return (
@@ -77,7 +81,7 @@ export default function ActiveRecallMode({
       <div className="study-toolbar">
         <div className="study-meta">
           <span className="pill">
-            Kérdés: <strong>{(index % cards.length) + 1} / {cards.length}</strong>
+            Kérdés: <strong>{(index % sessionCardIds.length) + 1} / {sessionCardIds.length}</strong>
           </span>
           <button
             type="button"
