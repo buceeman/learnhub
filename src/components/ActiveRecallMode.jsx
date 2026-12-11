@@ -35,15 +35,19 @@ export default function ActiveRecallMode({ deck, onUpdateCard, apiKey, model }) 
           userAnswer: answer,
         });
       } else {
-        evaluation = evaluateHungarianAnswerLocal(answer, card.definition);
+        evaluation = evaluateHungarianAnswerLocal(answer, card.definition, card.term);
       }
 
-      setResult(evaluation);
-      const quality = evaluation.score >= 85 ? 5 : evaluation.isCorrect ? 4 : 1;
+      const normalizedEval = {
+        ...evaluation,
+        isCorrect: Boolean(evaluation.isCorrect) && Number(evaluation.score) >= 65,
+      };
+      setResult(normalizedEval);
+      const quality = normalizedEval.score >= 85 ? 5 : normalizedEval.isCorrect ? 4 : 1;
       onUpdateCard(deck.id, card.id, { sm2: calculateSM2(card.sm2, quality) });
     } catch (err) {
       // Fallback to local evaluation if AI call fails
-      const fallback = evaluateHungarianAnswerLocal(answer, card.definition);
+      const fallback = evaluateHungarianAnswerLocal(answer, card.definition, card.term);
       setResult(fallback);
       setError(`AI értékelés sikertelen (${err.message}), helyi kiértékelés használva.`);
     } finally {

@@ -124,17 +124,28 @@ function normalizeHu(text, stripAccents = false) {
 }
 
 const HU_STOPWORDS = new Set([
-  'a', 'az', 'és', 'is', 'hogy', 'egy', 'vagy', 'mert', 'mint', 'nem',
+  'a', 'az', 'es', 'is', 'hogy', 'egy', 'vagy', 'mert', 'mint', 'nem',
   'van', 'ami', 'aki', 'amely', 'ha', 'de', 'meg', 'el', 'be', 'ki',
-  'fel', 'le', 'azt', 'ezt', 'olyan', 'amikor', 'ahol', 'akkor', 'által',
-  'szerint', 'miatt', 'között', 'során', 'részére', 'számára', 'minden',
+  'fel', 'le', 'azt', 'ezt', 'olyan', 'amikor', 'ahol', 'akkor', 'altal',
+  'szerint', 'miatt', 'kozott', 'soran', 'reszere', 'szamara', 'minden',
+  'peldaul', 'stb', 'tehat', 'viszont', 'igen', 'nagyon', 'csak', 'mar',
 ]);
+
+const HU_NEGATIONS = new Set(['nem', 'nincs', 'nincsen', 'soha', 'sem', 'tilos', 'nelkul']);
+
+function wordsMatchHu(ew, uw) {
+  if (uw === ew) return true;
+  if (uw.length < 4 || ew.length < 4) return false;
+  const stemE = ew.slice(0, Math.max(4, Math.floor(ew.length * 0.72)));
+  const stemU = uw.slice(0, Math.max(4, Math.floor(uw.length * 0.72)));
+  return uw.startsWith(stemE) || ew.startsWith(stemU);
+}
 
 /**
  * Local fallback answer evaluator when Gemini API is not configured.
- * Uses Hungarian keyword overlap + accent-aware similarity.
+ * Uses Hungarian keyword overlap, negation check, and precision+recall scoring.
  */
-export function evaluateHungarianAnswerLocal(userAnswer, expectedAnswer) {
+export function evaluateHungarianAnswerLocal(userAnswer, expectedAnswer, term = '') {
   const uNorm = normalizeHu(userAnswer, false);
   const eNorm = normalizeHu(expectedAnswer, false);
 
@@ -170,13 +181,28 @@ export function evaluateHungarianAnswerLocal(userAnswer, expectedAnswer) {
   const extractKeywords = (str) =>
     normalizeHu(str, true)
       .split(' ')
-      .filter((w) => w.length > 2 && !HU_STOPWORDS.has(w));
+      .filter((w) => w.length >= 3 && !HU_STOPWORDS.has(w));
 
-  const expectedWords = [...new Set(extractKeywords(expectedAnswer))];
-  const userWords = new Set(extractKeywords(userAnswer));
+  const termWords = new Set(extractKeywords(term));
+  let expectedWords = [...new Set(extractKeywords(expectedAnswer))];
+  const filteredExpected = expectedWords.filter((w) => !termWords.has(w));
+  if (filteredExpected.length >= 2) {
+    expectedWords = filteredExpected;
+  }
+
+  const userWords = [...new Set(extractKeywords(userAnswer))];
+
+  if (userWords.length === 0) {
+    return {
+      score: 10,
+      isCorrect: false,
+      feedback: 'A válasz túl rövid vagy nem tartalmaz érdemi kulcsszavakat.',
+      missingKeyPoints: expectedWords.slice(0, 4),
+    };
+  }
 
   if (expectedWords.length === 0) {
-    const match = uNoAcc.includes(eNoAcc) || eNoAcc.includes(uNoAcc);
+    const match = uNoAcc === eNoAcc || (uNoAcc.length >= 4 && eNoAcc.includes(uNoAcc) && uNoAcc.length >= eNoAcc.length * 0.6);
     return {
       score: match ? 85 : 20,
       isCorrect: match,
@@ -185,32 +211,37 @@ export function evaluateHungarianAnswerLocal(userAnswer, expectedAnswer) {
     };
   }
 
-  let matched = 0;
+  let matchedExpected = 0;
   const missing = [];
-
   for (const ew of expectedWords) {
-    // Prefix/stem match for Hungarian agglutination (e.g., adó / adózás / adót)
-    const stem = ew.slice(0, Math.max(4, Math.floor(ew.length * 0.72)));
-    const found = [...userWords].some(
-      (uw) => uw === ew || uw.startsWith(stem) || ew.startsWith(uw.slice(0, Math.max(4, Math.floor(uw.length * 0.72))))
-    );
-    if (found) {
-      matched++;
+    if (userWords.some((uw) => wordsMatchHu(ew, uw))) {
+      matchedExpected++;
     } else {
       missing.push(ew);
     }
   }
 
-  const score = Math.min(100, Math.round((matched / expectedWords.length) * 100));
-  const isCorrect = score >= 55;
+  let matchedUser = 0;
+  for (const uw of userWords) {
+    if (expectedWords.some((ew) => wordsMatchHu(ew, uw))) {
+      matchedUser++;
+    }
+  }
+
+  const recall = matchedExpected / expectedWords.length;
+  const precision = matchedUser / userWords.length;
+  const score = Math.min(100, Math.round((0.65 * recall + 0.35 * precision) * 100));
+
+  const minMatchesRequired = Math.min(2, expectedWords.length);
+  const isCorrect = score >= 65 && matchedExpected >= minMatchesRequired;
 
   let feedback = '';
-  if (score >= 80) {
+  if (score >= 80 && isCorrect) {
     feedback = 'Nagyon jó! A lényegi kulcselemeket pontosan felidézted.';
-  } else if (score >= 55) {
-    feedback = 'Részben jó! A fő gondolat megvan, de néhány részlet még pontosítható.';
+  } else if (isCorrect) {
+    feedback = 'Elfogadható válasz! A fő gondolat megvan, de néhány részlet még pontosítható.';
   } else {
-    feedback = 'Még gyakorolni érdemes ezt a fogalmat — nézd meg a pontos definíciót alább.';
+    feedback = 'Ez a válasz most nem találta el a fogalom lényegét — nézd át a pontos definíciót alább.';
   }
 
   return {

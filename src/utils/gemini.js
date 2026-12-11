@@ -53,7 +53,8 @@ export async function testGeminiConnection(apiKey, model = DEFAULT_GEMINI_MODEL)
 }
 
 export async function evaluateAnswerWithAI(apiKey, model, { term, expectedDefinition, userAnswer }) {
-  const prompt = `Te egy segítőkész magyar egyetemi oktató vagy. Értékeld a hallgató válaszát szemantikailag (nem szó szerint, hanem tartalmilag!).
+  const prompt = `Te egy szigorú, de igazságos magyar egyetemi oktató vagy. Értékeld a hallgató válaszát tartalmilag!
+Fontos: Ha a válasz tárgyilagosan téves, összekeveri más fogalommal, ellentétes az elvárt definícióval, vagy túl általános/üres, akkor a score legyen 50 alatt és az isCorrect legyen false! Csak akkor legyen isCorrect true (és score >= 65), ha a fogalom lényegi jelentése helyesen megjelenik.
 
 Fogalom: "${term}"
 Elvárt definíció: "${expectedDefinition}"
@@ -62,9 +63,9 @@ Hallgató válasza: "${userAnswer}"
 Adj vissza KIZÁRÓLAG egy érvényes JSON objektumot az alábbi mezőkkel:
 {
   "score": <egész szám 0 és 100 között>,
-  "isCorrect": <true ha a lényeg megvan (>= 60), különben false>,
-  "feedback": "<1-2 mondatos, bátorító, konkrét magyar nyelvű visszajelzés>",
-  "missingKeyPoints": ["<hiányzó kulcsgondolat 1, ha van>", "<hiányzó kulcsgondolat 2>"]
+  "isCorrect": <true ha a lényeg helyesen megvan (score >= 65), különben false>,
+  "feedback": "<1-2 mondatos, pontos magyar nyelvű visszajelzés>",
+  "missingKeyPoints": ["<hiányzó vagy téves kulcsgondolat 1>", "<hiányzó kulcsgondolat 2>"]
 }`;
 
   return callGemini({ apiKey, model, prompt, jsonMode: true });
