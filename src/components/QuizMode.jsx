@@ -45,20 +45,35 @@ export default function QuizMode({ deck, onUpdateCard }) {
   );
 
   const [quizType, setQuizType] = useState('definition'); // 'definition' | 'example'
+  const [questionCount, setQuestionCount] = useState('10'); // '5' | '10' | '20' | '50' | 'all'
   const [roundKey, setRoundKey] = useState(0);
   const [qIndex, setQIndex] = useState(0);
   const [selectedId, setSelectedId] = useState(null);
   const [score, setScore] = useState(0);
   const [finished, setFinished] = useState(false);
 
-  const questions = useMemo(
-    () => buildQuizQuestions(deck.cards, quizType, Math.min(10, deck.cards.length)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [deck.id, quizType, roundKey]
+  const eligibleCount = useMemo(
+    () =>
+      quizType === 'example'
+        ? deck.cards.filter((c) => c.example && c.example.trim().length > 0).length
+        : deck.cards.length,
+    [deck.cards, quizType]
   );
 
-  const restart = (newType = quizType) => {
+  const resolvedCount =
+    questionCount === 'all'
+      ? eligibleCount
+      : Math.min(Number(questionCount), eligibleCount);
+
+  const questions = useMemo(
+    () => buildQuizQuestions(deck.cards, quizType, resolvedCount),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [deck.id, quizType, resolvedCount, roundKey]
+  );
+
+  const restart = (newType = quizType, newCount = questionCount) => {
     setQuizType(newType);
+    setQuestionCount(newCount);
     setRoundKey((k) => k + 1);
     setQIndex(0);
     setSelectedId(null);
@@ -84,7 +99,7 @@ export default function QuizMode({ deck, onUpdateCard }) {
           Eredmény: <strong>{score} / {questions.length}</strong> ({pct}%)
         </p>
         <button className="btn btn-primary" onClick={() => restart()}>
-          <RotateCcw size={16} /> Új 10 kérdéses kör
+          <RotateCcw size={16} /> Új {questions.length} kérdéses kör
         </button>
       </div>
     );
@@ -112,6 +127,8 @@ export default function QuizMode({ deck, onUpdateCard }) {
     }
   };
 
+  const countPresets = [5, 10, 20, 50].filter((n) => n < eligibleCount);
+
   return (
     <div className="study-container">
       <div className="study-toolbar">
@@ -124,22 +141,38 @@ export default function QuizMode({ deck, onUpdateCard }) {
           </span>
         </div>
 
-        {hasExamples && (
-          <div className="study-toggles">
-            <button
-              className={`btn btn-sm ${quizType === 'definition' ? 'btn-primary' : 'btn-ghost'}`}
-              onClick={() => restart('definition')}
-            >
-              Definíció kvíz
-            </button>
-            <button
-              className={`btn btn-sm ${quizType === 'example' ? 'btn-primary' : 'btn-ghost'}`}
-              onClick={() => restart('example')}
-            >
-              Példa-felismerő
-            </button>
-          </div>
-        )}
+        <div className="study-toggles">
+          <select
+            aria-label="Kérdések száma"
+            className="text-input quiz-count-select"
+            value={questionCount}
+            onChange={(e) => restart(quizType, e.target.value)}
+          >
+            {countPresets.map((n) => (
+              <option key={n} value={String(n)}>
+                {n} kérdés
+              </option>
+            ))}
+            <option value="all">Összes ({eligibleCount})</option>
+          </select>
+
+          {hasExamples && (
+            <>
+              <button
+                className={`btn btn-sm ${quizType === 'definition' ? 'btn-primary' : 'btn-ghost'}`}
+                onClick={() => restart('definition')}
+              >
+                Definíció kvíz
+              </button>
+              <button
+                className={`btn btn-sm ${quizType === 'example' ? 'btn-primary' : 'btn-ghost'}`}
+                onClick={() => restart('example')}
+              >
+                Példa-felismerő
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       <div className="quiz-card">

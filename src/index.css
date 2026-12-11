@@ -508,7 +508,17 @@ kbd {
 
 .study-toggles {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
+}
+
+.quiz-count-select {
+  width: auto;
+  padding: 5px 10px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  border-color: var(--border-subtle);
 }
 
 .pill {

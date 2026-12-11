@@ -51,10 +51,10 @@ export default function App() {
     try {
       const saved = localStorage.getItem(STORAGE_SETTINGS_KEY);
       return saved
-        ? JSON.parse(saved)
-        : { apiKey: '', model: DEFAULT_GEMINI_MODEL };
+        ? { useAiGrading: true, ...JSON.parse(saved) }
+        : { apiKey: '', model: DEFAULT_GEMINI_MODEL, useAiGrading: true };
     } catch {
-      return { apiKey: '', model: DEFAULT_GEMINI_MODEL };
+      return { apiKey: '', model: DEFAULT_GEMINI_MODEL, useAiGrading: true };
     }
   });
 
@@ -358,6 +358,14 @@ export default function App() {
                     onUpdateCard={handleUpdateCard}
                     apiKey={settings.apiKey}
                     model={settings.model}
+                    useAiGrading={settings.useAiGrading !== false}
+                    onToggleAiGrading={() =>
+                      setSettings((s) => ({
+                        ...s,
+                        useAiGrading: s.useAiGrading === false,
+                      }))
+                    }
+                    onOpenSettings={() => setSettingsOpen(true)}
                   />
                 )}
                 {activeMode === 'quiz' && (

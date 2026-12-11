@@ -3,12 +3,22 @@ import { Send, Sparkles, CheckCircle2, XCircle, ArrowRight, Loader2, Cpu } from 
 import { calculateSM2, evaluateHungarianAnswerLocal } from '../utils/sm2';
 import { evaluateAnswerWithAI } from '../utils/gemini';
 
-export default function ActiveRecallMode({ deck, onUpdateCard, apiKey, model }) {
+export default function ActiveRecallMode({
+  deck,
+  onUpdateCard,
+  apiKey,
+  model,
+  useAiGrading = true,
+  onToggleAiGrading,
+  onOpenSettings,
+}) {
   const [index, setIndex] = useState(0);
   const [answer, setAnswer] = useState('');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
+
+  const aiActive = Boolean(apiKey) && useAiGrading;
 
   const cards = useMemo(() => {
     return [...deck.cards].sort(
@@ -28,7 +38,7 @@ export default function ActiveRecallMode({ deck, onUpdateCard, apiKey, model }) 
 
     try {
       let evaluation;
-      if (apiKey) {
+      if (aiActive) {
         evaluation = await evaluateAnswerWithAI(apiKey, model, {
           term: card.term,
           expectedDefinition: card.definition,
@@ -69,17 +79,33 @@ export default function ActiveRecallMode({ deck, onUpdateCard, apiKey, model }) 
           <span className="pill">
             Kérdés: <strong>{(index % cards.length) + 1} / {cards.length}</strong>
           </span>
-          <span className={`pill ${apiKey ? 'pill-ai' : ''}`}>
-            {apiKey ? (
+          <button
+            type="button"
+            className={`btn btn-sm ${aiActive ? 'pill-ai' : 'btn-secondary'}`}
+            onClick={() => {
+              if (!apiKey) {
+                onOpenSettings?.();
+              } else {
+                onToggleAiGrading?.();
+              }
+            }}
+            title={
+              apiKey
+                ? 'Kattints a Gemini AI értékelés ki/bekapcsolásához'
+                : 'Add meg a Gemini API kulcsot a beállításokban'
+            }
+          >
+            {aiActive ? (
               <>
-                <Sparkles size={13} /> Gemini AI értékelés aktív
+                <Sparkles size={13} /> Gemini értékelés: BE
               </>
             ) : (
               <>
-                <Cpu size={13} /> Helyi kulcsszavas értékelés
+                <Cpu size={13} />{' '}
+                {apiKey ? 'Gemini értékelés: KI (Helyi)' : 'Helyi értékelés (API kulcs nincs)'}
               </>
             )}
-          </span>
+          </button>
         </div>
       </div>
 
