@@ -11,6 +11,7 @@ import {
   Shuffle,
   Volume2,
   AlertTriangle,
+  Lightbulb,
 } from 'lucide-react';
 import { calculateSM2, evaluateHungarianAnswerLocal } from '../utils/sm2';
 import { evaluateAnswerWithAI } from '../utils/gemini';
@@ -29,6 +30,21 @@ function isHardCard(card) {
   return (card.sm2?.lapses || 0) > 0 || (card.sm2?.efactor || 2.5) < 2.25;
 }
 
+function getHintPrefix(text, letterCount) {
+  const trimmed = (text || '').trim();
+  if (!trimmed || letterCount <= 0) return '';
+  let seen = 0;
+  for (let i = 0; i < trimmed.length; i++) {
+    if (!/\s/.test(trimmed[i])) {
+      seen++;
+      if (seen === letterCount) {
+        return trimmed.slice(0, i + 1);
+      }
+    }
+  }
+  return trimmed;
+}
+
 export default function ActiveRecallMode({
   deck,
   onUpdateCard,
@@ -43,6 +59,7 @@ export default function ActiveRecallMode({
   const [hardOnly, setHardOnly] = useState(false);
   const [shuffleSeed, setShuffleSeed] = useState(0);
   const [answer, setAnswer] = useState('');
+  const [hintState, setHintState] = useState({ cardKey: '', level: 0 });
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
@@ -128,6 +145,12 @@ export default function ActiveRecallMode({
   }, [handleNext, result, submitAnswer]);
 
   if (!card) return null;
+
+  const cardKey = `${card.id}:${reverseMode}`;
+  const hintLevel = hintState.cardKey === cardKey ? hintState.level : 0;
+  const targetText = (reverseMode ? card.term : card.definition || '').trim();
+  const maxHintLevel = Math.min(5, targetText.replace(/\s+/g, '').length);
+  const hintText = getHintPrefix(targetText, hintLevel);
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -264,8 +287,38 @@ export default function ActiveRecallMode({
             disabled={!!result || loading}
           />
 
+          {hintLevel > 0 && !result && (
+            <div className="recall-hint" aria-live="polite">
+              <Lightbulb size={15} />
+              <span>
+                Kezdőbetűk ({hintLevel}/{maxHintLevel}):{' '}
+                <strong className="recall-hint-text">
+                  {hintText}
+                  {hintText.length < targetText.length ? '…' : ''}
+                </strong>
+              </span>
+            </div>
+          )}
+
           {!result && (
             <div className="recall-actions">
+              {maxHintLevel > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-secondary recall-hint-btn"
+                  disabled={hintLevel >= maxHintLevel || loading}
+                  onClick={() =>
+                    setHintState((prev) => {
+                      const current = prev.cardKey === cardKey ? prev.level : 0;
+                      return { cardKey, level: Math.min(maxHintLevel, current + 1) };
+                    })
+                  }
+                  title="Mutassa a válasz kezdőbetűit (1-5 betű)"
+                >
+                  <Lightbulb size={15} />
+                  Segítség{hintLevel > 0 ? ` (${hintLevel}/${maxHintLevel})` : ''}
+                </button>
+              )}
               <button
                 type="button"
                 className="btn btn-ghost"

@@ -811,8 +811,30 @@ kbd {
 .recall-actions {
   display: flex;
   justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 10px;
   margin-top: 12px;
+}
+
+.recall-hint-btn {
+  margin-right: auto;
+}
+
+.recall-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary);
+  font-size: 0.9rem;
+}
+
+.recall-hint-text {
+  font-family: var(--font-mono);
+  letter-spacing: 0.03em;
 }
 
 .recall-result {
