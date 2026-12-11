@@ -1,5 +1,14 @@
-import React, { useState } from 'react';
-import { X, Key, CheckCircle2, AlertCircle, Loader2, Download, ShieldCheck } from 'lucide-react';
+import React, { useState, useRef } from 'react';
+import {
+  X,
+  Key,
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+  Download,
+  Upload,
+  ShieldCheck,
+} from 'lucide-react';
 import { DEFAULT_GEMINI_MODEL, testGeminiConnection } from '../utils/gemini';
 
 export default function SettingsModal({
@@ -9,11 +18,14 @@ export default function SettingsModal({
   model,
   onSaveSettings,
   onExportBackup,
+  onImportBackup,
 }) {
   const [keyInput, setKeyInput] = useState(apiKey || '');
   const [modelInput, setModelInput] = useState(model || DEFAULT_GEMINI_MODEL);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState(null);
+  const [backupMsg, setBackupMsg] = useState('');
+  const restoreInputRef = useRef(null);
 
   if (!isOpen) return null;
 
@@ -30,12 +42,32 @@ export default function SettingsModal({
     }
   };
 
+  const handleRestoreFile = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBackupMsg('');
+    try {
+      const text = await file.text();
+      const data = JSON.parse(text);
+      if (!Array.isArray(data?.decks)) {
+        throw new Error('Érvénytelen LearnHub mentésfájl.');
+      }
+      onImportBackup?.(data);
+      setBackupMsg(`Sikeresen visszatöltve: ${data.decks.length} pakli.`);
+    } catch (err) {
+      setBackupMsg(err.message || 'Hiba a mentés visszatöltésekor.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
   const handleSave = (e) => {
     e.preventDefault();
-    onSaveSettings({
+    onSaveSettings((prev) => ({
+      ...prev,
       apiKey: keyInput.trim(),
       model: modelInput.trim() || DEFAULT_GEMINI_MODEL,
-    });
+    }));
     onClose();
   };
 
@@ -52,7 +84,7 @@ export default function SettingsModal({
           <div>
             <h2 id="settings-modal-title">AI és Beállítások</h2>
             <p className="modal-subtitle">
-              Gemini API kulcs beállítása az intelligens értékeléshez és vizsgaszimulátorhoz.
+              Gemini API kulcs beállítása és tanulási adatok mentése / visszatöltése.
             </p>
           </div>
           <button className="icon-btn" onClick={onClose} aria-label="Bezárás">
@@ -121,14 +153,33 @@ export default function SettingsModal({
 
           <div className="backup-row">
             <div>
-              <strong>Tanulási előzmények mentése</strong>
-              <span>Exportáld a paklijaidat és az SM-2 haladásodat JSON fájlba.</span>
+              <strong>Tanulási előzmények mentése és visszatöltése</strong>
+              <span>Exportáld vagy töltsd vissza a paklijaidat és az SM-2 haladásodat.</span>
             </div>
-            <button type="button" className="btn btn-secondary" onClick={onExportBackup}>
-              <Download size={15} />
-              Mentés (.json)
-            </button>
+            <div className="backup-actions">
+              <button type="button" className="btn btn-secondary btn-sm" onClick={onExportBackup}>
+                <Download size={14} />
+                Mentés
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => restoreInputRef.current?.click()}
+              >
+                <Upload size={14} />
+                Visszatöltés
+              </button>
+              <input
+                ref={restoreInputRef}
+                type="file"
+                accept=".json"
+                hidden
+                onChange={handleRestoreFile}
+              />
+            </div>
           </div>
+
+          {backupMsg && <p className="field-help text-success">{backupMsg}</p>}
 
           <div className="modal-actions">
             <button type="button" className="btn btn-ghost" onClick={onClose}>

@@ -1,5 +1,3 @@
-import * as XLSX from 'xlsx';
-
 /**
  * Normalizes a string for header matching (lowercase, trimmed, accents removed).
  */
@@ -15,7 +13,8 @@ function normalizeHeader(str) {
  * Parses an ArrayBuffer from an Excel (.xlsx, .xls) or CSV file.
  * Returns { fileName, sheetNames, sheets: { [name]: { headers, rows } } }.
  */
-export function parseSpreadsheetBuffer(arrayBuffer, fileName = 'Táblázat') {
+export async function parseSpreadsheetBuffer(arrayBuffer, fileName = 'Táblázat') {
+  const XLSX = await import('xlsx');
   const workbook = XLSX.read(arrayBuffer, { type: 'array', codepage: 65001 });
   const sheets = {};
 

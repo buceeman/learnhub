@@ -13,6 +13,11 @@ import {
   Search,
   FileSpreadsheet,
   GraduationCap,
+  Flame,
+  Calendar,
+  Pencil,
+  Check,
+  X,
 } from 'lucide-react';
 import { DEFAULT_GEMINI_MODEL } from './utils/gemini';
 import { getDeckStats } from './utils/sm2';
@@ -27,6 +32,11 @@ import AiExamMode from './components/AiExamMode';
 
 const STORAGE_DECKS_KEY = 'learnhub_decks_v1';
 const STORAGE_SETTINGS_KEY = 'learnhub_settings_v1';
+const STORAGE_DAILY_KEY = 'learnhub_daily_v1';
+
+function getTodayStr() {
+  return new Date().toISOString().slice(0, 10);
+}
 
 const STUDY_MODES = [
   { id: 'flashcards', label: 'Tanulókártyák', icon: Layers },
@@ -58,12 +68,31 @@ export default function App() {
     }
   });
 
+  const [dailyStats, setDailyStats] = useState(() => {
+    const today = getTodayStr();
+    try {
+      const saved = localStorage.getItem(STORAGE_DAILY_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed.date === today) return parsed;
+        const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+        const streak = parsed.lastStudyDate === yesterday ? parsed.streak || 0 : 0;
+        return { date: today, reviewed: 0, streak, lastStudyDate: parsed.lastStudyDate || null };
+      }
+    } catch {
+      // ignore
+    }
+    return { date: today, reviewed: 0, streak: 0, lastStudyDate: null };
+  });
+
   const [activeDeckId, setActiveDeckId] = useState(() => decks[0]?.id || null);
   const [activeMode, setActiveMode] = useState('flashcards');
   const [importOpen, setImportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [sampleLoading, setSampleLoading] = useState(false);
+  const [editingCardId, setEditingCardId] = useState(null);
+  const [editDraft, setEditDraft] = useState({ term: '', definition: '', example: '' });
 
   useEffect(() => {
     try {
@@ -80,6 +109,14 @@ export default function App() {
       // ignore quota errors
     }
   }, [settings]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_DAILY_KEY, JSON.stringify(dailyStats));
+    } catch {
+      // ignore quota errors
+    }
+  }, [dailyStats]);
 
   const activeDeck = useMemo(
     () => decks.find((d) => d.id === activeDeckId) || decks[0] || null,
@@ -106,7 +143,29 @@ export default function App() {
     }
   };
 
+  const recordReview = () => {
+    const today = getTodayStr();
+    setDailyStats((prev) => {
+      const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+      const isSameDay = prev.date === today;
+      const baseReviewed = isSameDay ? prev.reviewed : 0;
+      let nextStreak = prev.streak || 0;
+      if (prev.lastStudyDate !== today) {
+        nextStreak = prev.lastStudyDate === yesterday ? nextStreak + 1 : 1;
+      }
+      return {
+        date: today,
+        reviewed: baseReviewed + 1,
+        streak: Math.max(1, nextStreak),
+        lastStudyDate: today,
+      };
+    });
+  };
+
   const handleUpdateCard = (deckId, cardId, patch) => {
+    if (patch.sm2) {
+      recordReview();
+    }
     setDecks((prev) =>
       prev.map((deck) => {
         if (deck.id !== deckId) return deck;
@@ -120,12 +179,53 @@ export default function App() {
     );
   };
 
+  const handleMergeDeck = (targetDeckId, incomingCards) => {
+    setDecks((prev) =>
+      prev.map((deck) => {
+        if (deck.id !== targetDeckId) return deck;
+        const norm = (s) => String(s || '').trim().toLowerCase();
+        const existingMap = new Map(deck.cards.map((c) => [norm(c.term), c]));
+        const merged = [];
+        const seen = new Set();
+
+        for (const inc of incomingCards) {
+          const key = norm(inc.term);
+          seen.add(key);
+          const old = existingMap.get(key);
+          if (old) {
+            merged.push({
+              ...old,
+              definition: inc.definition,
+              example: inc.example,
+            });
+          } else {
+            merged.push(inc);
+          }
+        }
+        // Keep any existing cards not in the new import
+        for (const old of deck.cards) {
+          if (!seen.has(norm(old.term))) {
+            merged.push(old);
+          }
+        }
+        return { ...deck, cards: merged };
+      })
+    );
+    setActiveDeckId(targetDeckId);
+  };
+
+  const handleSetExamDate = (deckId, examDate) => {
+    setDecks((prev) =>
+      prev.map((d) => (d.id === deckId ? { ...d, examDate } : d))
+    );
+  };
+
   const handleQuickLoadSample = async () => {
     setSampleLoading(true);
     try {
       const res = await fetch(`${import.meta.env.BASE_URL}szocialpolitika-minta.xlsx`);
       const buffer = await res.arrayBuffer();
-      const parsed = parseSpreadsheetBuffer(buffer, 'Szociálpolitikai fogalmak');
+      const parsed = await parseSpreadsheetBuffer(buffer, 'Szociálpolitikai fogalmak');
       const sheetName = parsed.sheetNames[0];
       const sheet = parsed.sheets[sheetName];
       const mapping = detectColumnMapping(sheet.headers);
@@ -143,15 +243,26 @@ export default function App() {
   };
 
   const handleExportBackup = () => {
-    const blob = new Blob([JSON.stringify({ decks, exportedAt: Date.now() }, null, 2)], {
-      type: 'application/json',
-    });
+    const blob = new Blob(
+      [JSON.stringify({ decks, dailyStats, exportedAt: Date.now() }, null, 2)],
+      { type: 'application/json' }
+    );
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = `learnhub-mentes-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const handleImportBackup = (data) => {
+    if (Array.isArray(data.decks)) {
+      setDecks(data.decks);
+      setActiveDeckId(data.decks[0]?.id || null);
+    }
+    if (data.dailyStats && data.dailyStats.date === getTodayStr()) {
+      setDailyStats(data.dailyStats);
+    }
   };
 
   const filteredCards = useMemo(() => {
@@ -180,6 +291,13 @@ export default function App() {
         </div>
 
         <div className="topbar-actions">
+          <span className="pill streak-pill" title="Mai átnézett kártyák és tanulási sorozat">
+            <Flame size={14} className="text-accent" />
+            <span>
+              Ma: <strong>{dailyStats.reviewed}</strong>
+              {dailyStats.streak > 0 ? ` · ${dailyStats.streak} nap` : ''}
+            </span>
+          </span>
           <button
             id="btn-open-import"
             className="btn btn-primary"
@@ -323,6 +441,38 @@ export default function App() {
                     {activeStats.masteryPercent}%) · {activeStats.dueCount} esedékes
                   </p>
                 </div>
+
+                <div className="exam-planner">
+                  <label htmlFor="exam-date-input" className="exam-label">
+                    <Calendar size={14} /> Vizsga:
+                  </label>
+                  <input
+                    id="exam-date-input"
+                    type="date"
+                    className="text-input exam-date-input"
+                    value={activeDeck.examDate || ''}
+                    onChange={(e) => handleSetExamDate(activeDeck.id, e.target.value)}
+                  />
+                  {activeDeck.examDate && (() => {
+                    const diffDays = Math.ceil(
+                      (new Date(activeDeck.examDate).setHours(23, 59, 59, 999) - Date.now()) /
+                        86400000
+                    );
+                    if (diffDays <= 0) {
+                      return <span className="pill due-highlight">Ma / elmúlt</span>;
+                    }
+                    const remainingToLearn = Math.max(
+                      1,
+                      activeStats.total - activeStats.masteredCount
+                    );
+                    const perDay = Math.ceil(remainingToLearn / diffDays);
+                    return (
+                      <span className="pill">
+                        <strong>{diffDays} nap</strong> · ~{perDay} kártya/nap
+                      </span>
+                    );
+                  })()}
+                </div>
               </div>
 
               <nav className="mode-tabs" aria-label="Tanulási módok">
@@ -350,6 +500,7 @@ export default function App() {
                     apiKey={settings.apiKey}
                     model={settings.model}
                     onOpenSettings={() => setSettingsOpen(true)}
+                    dailyReviewed={dailyStats.reviewed}
                   />
                 )}
                 {activeMode === 'recall' && (
@@ -400,17 +551,57 @@ export default function App() {
                             <th>Definíció</th>
                             <th>Példa</th>
                             <th>Szint</th>
+                            <th></th>
                           </tr>
                         </thead>
                         <tbody>
                           {filteredCards.map((c) => {
                             const mastered =
                               (c.sm2?.interval || 0) >= 6 && (c.sm2?.repetition || 0) >= 2;
+                            const isEditing = editingCardId === c.id;
                             return (
                               <tr key={c.id}>
-                                <td className="td-term">{c.term}</td>
-                                <td>{c.definition}</td>
-                                <td className="td-example">{c.example || '—'}</td>
+                                <td className="td-term">
+                                  {isEditing ? (
+                                    <input
+                                      className="text-input"
+                                      value={editDraft.term}
+                                      onChange={(e) =>
+                                        setEditDraft({ ...editDraft, term: e.target.value })
+                                      }
+                                    />
+                                  ) : (
+                                    c.term
+                                  )}
+                                </td>
+                                <td>
+                                  {isEditing ? (
+                                    <textarea
+                                      className="text-input"
+                                      rows={2}
+                                      value={editDraft.definition}
+                                      onChange={(e) =>
+                                        setEditDraft({ ...editDraft, definition: e.target.value })
+                                      }
+                                    />
+                                  ) : (
+                                    c.definition
+                                  )}
+                                </td>
+                                <td className="td-example">
+                                  {isEditing ? (
+                                    <textarea
+                                      className="text-input"
+                                      rows={2}
+                                      value={editDraft.example}
+                                      onChange={(e) =>
+                                        setEditDraft({ ...editDraft, example: e.target.value })
+                                      }
+                                    />
+                                  ) : (
+                                    c.example || '—'
+                                  )}
+                                </td>
                                 <td>
                                   <span
                                     className={`status-badge ${
@@ -427,6 +618,50 @@ export default function App() {
                                       ? 'Tanulás alatt'
                                       : 'Új'}
                                   </span>
+                                </td>
+                                <td className="td-actions">
+                                  {isEditing ? (
+                                    <div className="row-edit-actions">
+                                      <button
+                                        className="icon-btn text-success"
+                                        title="Mentés"
+                                        onClick={() => {
+                                          if (editDraft.term.trim() && editDraft.definition.trim()) {
+                                            handleUpdateCard(activeDeck.id, c.id, {
+                                              term: editDraft.term.trim(),
+                                              definition: editDraft.definition.trim(),
+                                              example: editDraft.example.trim(),
+                                            });
+                                          }
+                                          setEditingCardId(null);
+                                        }}
+                                      >
+                                        <Check size={16} />
+                                      </button>
+                                      <button
+                                        className="icon-btn"
+                                        title="Mégse"
+                                        onClick={() => setEditingCardId(null)}
+                                      >
+                                        <X size={16} />
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      className="icon-btn"
+                                      title="Kártya szerkesztése"
+                                      onClick={() => {
+                                        setEditingCardId(c.id);
+                                        setEditDraft({
+                                          term: c.term,
+                                          definition: c.definition,
+                                          example: c.example || '',
+                                        });
+                                      }}
+                                    >
+                                      <Pencil size={15} />
+                                    </button>
+                                  )}
                                 </td>
                               </tr>
                             );
@@ -446,6 +681,8 @@ export default function App() {
         isOpen={importOpen}
         onClose={() => setImportOpen(false)}
         onImportDeck={handleImportDeck}
+        onMergeDeck={handleMergeDeck}
+        existingDecks={decks}
       />
 
       <SettingsModal
@@ -455,6 +692,7 @@ export default function App() {
         model={settings.model}
         onSaveSettings={setSettings}
         onExportBackup={handleExportBackup}
+        onImportBackup={handleImportBackup}
       />
     </div>
   );

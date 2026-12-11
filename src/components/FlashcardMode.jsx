@@ -7,9 +7,12 @@ import {
   Loader2,
   Lightbulb,
   Shuffle,
+  Volume2,
+  AlertTriangle,
 } from 'lucide-react';
 import { calculateSM2, formatIntervalHu } from '../utils/sm2';
 import { generateMnemonicWithAI } from '../utils/gemini';
+import { speakHu, isSpeechSupported } from '../utils/speech';
 
 function shuffleArray(arr) {
   const copy = [...arr];
@@ -20,36 +23,46 @@ function shuffleArray(arr) {
   return copy;
 }
 
+function isHardCard(card) {
+  return (card.sm2?.lapses || 0) > 0 || (card.sm2?.efactor || 2.5) < 2.25;
+}
+
 export default function FlashcardMode({
   deck,
   onUpdateCard,
   apiKey,
   model,
   onOpenSettings,
+  dailyReviewed = 0,
 }) {
   const [reverseMode, setReverseMode] = useState(false);
-  const [studyAll, setStudyAll] = useState(false);
+  const [filterMode, setFilterMode] = useState('due'); // 'due' | 'all' | 'hard'
   const [shuffleSeed, setShuffleSeed] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [sessionIndex, setSessionIndex] = useState(0);
-  const [completedCount, setCompletedCount] = useState(0);
   const [mnemonicLoading, setMnemonicLoading] = useState(false);
   const [mnemonicError, setMnemonicError] = useState('');
 
-  // Build queue: due cards first, or all cards if studyAll is enabled
+  const hardCount = useMemo(() => deck.cards.filter(isHardCard).length, [deck.cards]);
+
+  // Build queue: due cards first, all cards, or hard cards
   const queue = useMemo(() => {
     const now = Date.now();
-    const due = deck.cards.filter((c) => (c.sm2?.nextReview || 0) <= now);
-    const base =
-      studyAll || due.length === 0
-        ? [...deck.cards]
-        : [...due];
+    let base;
+    if (filterMode === 'hard') {
+      base = deck.cards.filter(isHardCard);
+    } else if (filterMode === 'all') {
+      base = [...deck.cards];
+    } else {
+      const due = deck.cards.filter((c) => (c.sm2?.nextReview || 0) <= now);
+      base = due.length > 0 ? due : [...deck.cards];
+    }
 
     if (shuffleSeed > 0) {
       return shuffleArray(base);
     }
     return base.sort((a, b) => (a.sm2?.nextReview || 0) - (b.sm2?.nextReview || 0));
-  }, [deck.cards, studyAll, shuffleSeed]);
+  }, [deck.cards, filterMode, shuffleSeed]);
 
   const currentCard = queue[sessionIndex % Math.max(1, queue.length)];
 
@@ -60,7 +73,6 @@ export default function FlashcardMode({
       onUpdateCard(deck.id, currentCard.id, { sm2: updatedSm2 });
       setFlipped(false);
       setMnemonicError('');
-      setCompletedCount((c) => c + 1);
       setSessionIndex((idx) => (idx + 1 >= queue.length ? 0 : idx + 1));
     },
     [currentCard, deck.id, onUpdateCard, queue.length]
@@ -106,10 +118,18 @@ export default function FlashcardMode({
     return (
       <div className="empty-study">
         <CheckCircle2 size={42} className="text-success" />
-        <h3>Mára minden esedékes kártyát átnéztél!</h3>
-        <p>Az SM-2 algoritmus beütemezte a következő ismétléseket.</p>
-        <button className="btn btn-primary" onClick={() => setStudyAll(true)}>
-          Összes kártya gyakorlása mégis
+        <h3>
+          {filterMode === 'hard'
+            ? 'Nincs nehézként jelölt kártya!'
+            : 'Mára minden esedékes kártyát átnéztél!'}
+        </h3>
+        <p>
+          {filterMode === 'hard'
+            ? 'Ha egy kártyát elrontasz (Újra), automatikusan bekerül a Nehezek közé.'
+            : 'Az SM-2 algoritmus beütemezte a következő ismétléseket.'}
+        </p>
+        <button className="btn btn-primary" onClick={() => setFilterMode('all')}>
+          Összes kártya gyakorlása
         </button>
       </div>
     );
@@ -138,7 +158,7 @@ export default function FlashcardMode({
             Esedékes: <strong>{dueRemaining}</strong>
           </span>
           <span className="pill">
-            Ma átnézve: <strong>{completedCount}</strong>
+            Ma átnézve: <strong>{dailyReviewed}</strong>
           </span>
         </div>
         <div className="study-toggles">
@@ -165,16 +185,30 @@ export default function FlashcardMode({
             <Shuffle size={14} />
             Keverés
           </button>
+          {hardCount > 0 && (
+            <button
+              className={`btn btn-sm ${filterMode === 'hard' ? 'btn-primary' : 'btn-ghost'}`}
+              onClick={() => {
+                setFilterMode((m) => (m === 'hard' ? 'due' : 'hard'));
+                setSessionIndex(0);
+                setFlipped(false);
+              }}
+              title="Csak az elrontott / nehéz kártyák gyakorlása"
+            >
+              <AlertTriangle size={14} />
+              Nehezek ({hardCount})
+            </button>
+          )}
           <button
-            className={`btn btn-sm ${studyAll ? 'btn-primary' : 'btn-ghost'}`}
+            className={`btn btn-sm ${filterMode === 'all' ? 'btn-primary' : 'btn-ghost'}`}
             onClick={() => {
-              setStudyAll((s) => !s);
+              setFilterMode((m) => (m === 'all' ? 'due' : 'all'));
               setSessionIndex(0);
               setFlipped(false);
             }}
           >
             <RotateCcw size={14} />
-            {studyAll ? 'Teljes pakli' : 'Csak esedékes'}
+            {filterMode === 'all' ? 'Teljes pakli' : 'Csak esedékes'}
           </button>
         </div>
       </div>
@@ -187,9 +221,25 @@ export default function FlashcardMode({
       >
         <div className="flashcard-top">
           <span className="card-side-badge">{flipped ? backLabel : frontLabel}</span>
-          <span className="card-counter">
-            {(sessionIndex % queue.length) + 1} / {queue.length}
-          </span>
+          <div className="card-top-right">
+            {isSpeechSupported() && (
+              <button
+                type="button"
+                className="icon-btn"
+                title="Felolvasás magyarul"
+                aria-label="Felolvasás magyarul"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  speakHu(flipped ? `${currentCard.term}. ${backText}` : frontText);
+                }}
+              >
+                <Volume2 size={16} />
+              </button>
+            )}
+            <span className="card-counter">
+              {(sessionIndex % queue.length) + 1} / {queue.length}
+            </span>
+          </div>
         </div>
 
         <div className="flashcard-body">

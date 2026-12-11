@@ -344,6 +344,55 @@ button, input, select, textarea {
 /* Deck Workspace */
 .deck-header {
   margin-bottom: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.exam-planner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.exam-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.exam-date-input {
+  width: auto;
+  padding: 5px 10px;
+  font-size: 0.82rem;
+}
+
+.card-top-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.backup-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.td-actions {
+  width: 68px;
+  text-align: right;
+}
+
+.row-edit-actions {
+  display: inline-flex;
+  gap: 4px;
 }
 
 .deck-header h1 {

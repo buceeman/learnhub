@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   Send,
   Sparkles,
@@ -9,9 +9,12 @@ import {
   Loader2,
   Cpu,
   Shuffle,
+  Volume2,
+  AlertTriangle,
 } from 'lucide-react';
 import { calculateSM2, evaluateHungarianAnswerLocal } from '../utils/sm2';
 import { evaluateAnswerWithAI } from '../utils/gemini';
+import { speakHu, isSpeechSupported } from '../utils/speech';
 
 function shuffleIds(ids) {
   const copy = [...ids];
@@ -20,6 +23,10 @@ function shuffleIds(ids) {
     [copy[i], copy[j]] = [copy[j], copy[i]];
   }
   return copy;
+}
+
+function isHardCard(card) {
+  return (card.sm2?.lapses || 0) > 0 || (card.sm2?.efactor || 2.5) < 2.25;
 }
 
 export default function ActiveRecallMode({
@@ -33,6 +40,7 @@ export default function ActiveRecallMode({
 }) {
   const [index, setIndex] = useState(0);
   const [reverseMode, setReverseMode] = useState(false);
+  const [hardOnly, setHardOnly] = useState(false);
   const [shuffleSeed, setShuffleSeed] = useState(0);
   const [answer, setAnswer] = useState('');
   const [loading, setLoading] = useState(false);
@@ -40,30 +48,32 @@ export default function ActiveRecallMode({
   const [error, setError] = useState('');
 
   const aiActive = Boolean(apiKey) && useAiGrading;
+  const hardCount = useMemo(() => deck.cards.filter(isHardCard).length, [deck.cards]);
 
   // Freeze queue order for the current deck session so updating SM-2 on submit
   // doesn't re-sort the array and jump to a different card while viewing feedback.
   const sessionCardIds = useMemo(() => {
-    const ids = [...deck.cards]
+    const base = hardOnly ? deck.cards.filter(isHardCard) : deck.cards;
+    const ids = [...base]
       .sort((a, b) => (a.sm2?.nextReview || 0) - (b.sm2?.nextReview || 0))
       .map((c) => c.id);
     return shuffleSeed > 0 ? shuffleIds(ids) : ids;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deck.id, shuffleSeed]);
+  }, [deck.id, shuffleSeed, hardOnly]);
 
   const currentCardId = sessionCardIds[index % Math.max(1, sessionCardIds.length)];
   const card = deck.cards.find((c) => c.id === currentCardId) || deck.cards[0];
 
-  if (!card) return null;
+  const evaluateLocally = useCallback(
+    () =>
+      reverseMode
+        ? evaluateHungarianAnswerLocal(answer, card?.term || '', '')
+        : evaluateHungarianAnswerLocal(answer, card?.definition || '', card?.term || ''),
+    [answer, card, reverseMode]
+  );
 
-  const evaluateLocally = () =>
-    reverseMode
-      ? evaluateHungarianAnswerLocal(answer, card.term, '')
-      : evaluateHungarianAnswerLocal(answer, card.definition, card.term);
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!answer.trim() || loading) return;
+  const submitAnswer = useCallback(async () => {
+    if (!card || !answer.trim() || loading || result) return;
     setLoading(true);
     setError('');
 
@@ -88,20 +98,40 @@ export default function ActiveRecallMode({
       const quality = normalizedEval.score >= 85 ? 5 : normalizedEval.isCorrect ? 4 : 1;
       onUpdateCard(deck.id, card.id, { sm2: calculateSM2(card.sm2, quality) });
     } catch (err) {
-      // Fallback to local evaluation if AI call fails
       const fallback = evaluateLocally();
       setResult(fallback);
       setError(`AI értékelés sikertelen (${err.message}), helyi kiértékelés használva.`);
     } finally {
       setLoading(false);
     }
-  };
+  }, [aiActive, answer, apiKey, card, deck.id, evaluateLocally, loading, model, onUpdateCard, result, reverseMode]);
 
-  const handleNext = () => {
+  const handleNext = useCallback(() => {
     setAnswer('');
     setResult(null);
     setError('');
     setIndex((i) => (i + 1 >= sessionCardIds.length ? 0 : i + 1));
+  }, [sessionCardIds.length]);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !result) {
+        e.preventDefault();
+        submitAnswer();
+      } else if (e.key === 'Enter' && result && e.target.tagName !== 'BUTTON') {
+        e.preventDefault();
+        handleNext();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleNext, result, submitAnswer]);
+
+  if (!card) return null;
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    submitAnswer();
   };
 
   const handleToggleDirection = () => {
@@ -163,6 +193,23 @@ export default function ActiveRecallMode({
             <Shuffle size={14} />
             Keverés
           </button>
+          {hardCount > 0 && (
+            <button
+              type="button"
+              className={`btn btn-sm ${hardOnly ? 'btn-primary' : 'btn-ghost'}`}
+              onClick={() => {
+                setHardOnly((h) => !h);
+                setIndex(0);
+                setAnswer('');
+                setResult(null);
+                setError('');
+              }}
+              title="Csak az elrontott / nehéz kártyák"
+            >
+              <AlertTriangle size={14} />
+              Nehezek ({hardCount})
+            </button>
+          )}
           <button
             type="button"
             className={`btn btn-sm ${reverseMode ? 'btn-primary' : 'btn-ghost'}`}
@@ -176,11 +223,24 @@ export default function ActiveRecallMode({
       </div>
 
       <div className="recall-card">
-        <span className="card-side-badge">
-          {reverseMode
-            ? 'Aktív felidézés — Nevezd meg a fogalmat'
-            : 'Aktív felidézés — Írd le saját szavaiddal'}
-        </span>
+        <div className="flashcard-top">
+          <span className="card-side-badge">
+            {reverseMode
+              ? 'Aktív felidézés — Nevezd meg a fogalmat'
+              : 'Aktív felidézés — Írd le saját szavaiddal'}
+          </span>
+          {isSpeechSupported() && (
+            <button
+              type="button"
+              className="icon-btn"
+              title="Felolvasás magyarul"
+              aria-label="Felolvasás magyarul"
+              onClick={() => speakHu(reverseMode ? card.definition : card.term)}
+            >
+              <Volume2 size={16} />
+            </button>
+          )}
+        </div>
         <h2 className={reverseMode ? 'quiz-prompt-example' : 'recall-term'}>
           {reverseMode ? card.definition : card.term}
         </h2>

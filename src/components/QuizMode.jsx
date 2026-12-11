@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { CheckCircle2, XCircle, ArrowRight, RotateCcw, Trophy, Shuffle } from 'lucide-react';
 import { calculateSM2 } from '../utils/sm2';
 
@@ -81,6 +81,48 @@ export default function QuizMode({ deck, onUpdateCard }) {
     setFinished(false);
   };
 
+  const currentQ = questions[qIndex];
+
+  const handleSelect = useCallback(
+    (optId) => {
+      if (selectedId !== null || !currentQ) return;
+      setSelectedId(optId);
+      const isCorrect = optId === currentQ.correctId;
+      if (isCorrect) setScore((s) => s + 1);
+      onUpdateCard(deck.id, currentQ.card.id, {
+        sm2: calculateSM2(currentQ.card.sm2, isCorrect ? 4 : 1),
+      });
+    },
+    [currentQ, deck.id, onUpdateCard, selectedId]
+  );
+
+  const handleNext = useCallback(() => {
+    if (qIndex + 1 >= questions.length) {
+      setFinished(true);
+    } else {
+      setQIndex((i) => i + 1);
+      setSelectedId(null);
+    }
+  }, [qIndex, questions.length]);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (finished || !currentQ) return;
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+      if (selectedId === null) {
+        const idx = ['1', '2', '3', '4'].indexOf(e.key);
+        if (idx !== -1 && currentQ.options[idx]) {
+          handleSelect(currentQ.options[idx].id);
+        }
+      } else if (e.key === 'Enter' || e.code === 'Space') {
+        e.preventDefault();
+        handleNext();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [currentQ, finished, handleNext, handleSelect, selectedId]);
+
   if (deck.cards.length < 4) {
     return (
       <div className="empty-study">
@@ -105,27 +147,7 @@ export default function QuizMode({ deck, onUpdateCard }) {
     );
   }
 
-  const currentQ = questions[qIndex];
   if (!currentQ) return null;
-
-  const handleSelect = (optId) => {
-    if (selectedId !== null) return;
-    setSelectedId(optId);
-    const isCorrect = optId === currentQ.correctId;
-    if (isCorrect) setScore((s) => s + 1);
-    onUpdateCard(deck.id, currentQ.card.id, {
-      sm2: calculateSM2(currentQ.card.sm2, isCorrect ? 4 : 1),
-    });
-  };
-
-  const handleNext = () => {
-    if (qIndex + 1 >= questions.length) {
-      setFinished(true);
-    } else {
-      setQIndex((i) => i + 1);
-      setSelectedId(null);
-    }
-  };
 
   const countPresets = [5, 10, 20, 50].filter((n) => n < eligibleCount);
 

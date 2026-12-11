@@ -16,7 +16,13 @@ import {
   buildCardsFromRows,
 } from '../utils/importer';
 
-export default function ImportModal({ isOpen, onClose, onImportDeck }) {
+export default function ImportModal({
+  isOpen,
+  onClose,
+  onImportDeck,
+  onMergeDeck,
+  existingDecks = [],
+}) {
   const [tab, setTab] = useState('excel'); // 'excel' | 'gsheet'
   const [gsheetUrl, setGsheetUrl] = useState('');
   const [loading, setLoading] = useState(false);
@@ -24,6 +30,7 @@ export default function ImportModal({ isOpen, onClose, onImportDeck }) {
   const [parsed, setParsed] = useState(null);
   const [selectedSheet, setSelectedSheet] = useState('');
   const [deckTitle, setDeckTitle] = useState('');
+  const [targetDeckId, setTargetDeckId] = useState('new');
   const [mapping, setMapping] = useState({ term: '', definition: '', example: '' });
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef(null);
@@ -35,6 +42,7 @@ export default function ImportModal({ isOpen, onClose, onImportDeck }) {
     setParsed(null);
     setSelectedSheet('');
     setDeckTitle('');
+    setTargetDeckId('new');
     setMapping({ term: '', definition: '', example: '' });
   };
 
@@ -43,6 +51,7 @@ export default function ImportModal({ isOpen, onClose, onImportDeck }) {
     const firstSheet = data.sheetNames[0];
     setSelectedSheet(firstSheet);
     setDeckTitle(defaultTitle.replace(/\.(xlsx|xls|csv)$/i, '').replace(/_/g, ' '));
+    setTargetDeckId('new');
     const detected = detectColumnMapping(data.sheets[firstSheet].headers);
     setMapping(detected);
     setError('');
@@ -54,7 +63,7 @@ export default function ImportModal({ isOpen, onClose, onImportDeck }) {
     setError('');
     try {
       const buffer = await file.arrayBuffer();
-      const data = parseSpreadsheetBuffer(buffer, file.name);
+      const data = await parseSpreadsheetBuffer(buffer, file.name);
       handleParsedData(data, file.name);
     } catch (err) {
       setError(err.message || 'Nem sikerült beolvasni a fájlt.');
@@ -85,7 +94,7 @@ export default function ImportModal({ isOpen, onClose, onImportDeck }) {
       const res = await fetch(`${import.meta.env.BASE_URL}szocialpolitika-minta.xlsx`);
       if (!res.ok) throw new Error('A mintafájl nem található.');
       const buffer = await res.arrayBuffer();
-      const data = parseSpreadsheetBuffer(buffer, 'Szociálpolitikai fogalmak');
+      const data = await parseSpreadsheetBuffer(buffer, 'Szociálpolitikai fogalmak');
       handleParsedData(data, 'Szociálpolitikai fogalmak');
     } catch (err) {
       setError(err.message || 'Hiba a minta betöltésekor.');
@@ -114,13 +123,17 @@ export default function ImportModal({ isOpen, onClose, onImportDeck }) {
       return;
     }
 
-    onImportDeck({
-      id: `deck_${Date.now()}`,
-      title: deckTitle.trim() || 'Új tanulópakli',
-      source: tab === 'gsheet' ? 'Google Táblázat' : parsed.fileName,
-      createdAt: Date.now(),
-      cards,
-    });
+    if (targetDeckId !== 'new' && onMergeDeck) {
+      onMergeDeck(targetDeckId, cards);
+    } else {
+      onImportDeck({
+        id: `deck_${Date.now()}`,
+        title: deckTitle.trim() || 'Új tanulópakli',
+        source: tab === 'gsheet' ? 'Google Táblázat' : parsed.fileName,
+        createdAt: Date.now(),
+        cards,
+      });
+    }
     resetState();
     onClose();
   };
@@ -254,18 +267,41 @@ export default function ImportModal({ isOpen, onClose, onImportDeck }) {
         ) : (
           <div className="mapping-step">
             <div className="mapping-grid">
-              <div>
-                <label htmlFor="deck-title-input" className="field-label">
-                  Pakli neve
-                </label>
-                <input
-                  id="deck-title-input"
-                  type="text"
-                  className="text-input"
-                  value={deckTitle}
-                  onChange={(e) => setDeckTitle(e.target.value)}
-                />
-              </div>
+              {existingDecks.length > 0 && (
+                <div>
+                  <label htmlFor="target-deck-select" className="field-label">
+                    Importálás módja
+                  </label>
+                  <select
+                    id="target-deck-select"
+                    className="text-input"
+                    value={targetDeckId}
+                    onChange={(e) => setTargetDeckId(e.target.value)}
+                  >
+                    <option value="new">+ Új pakli létrehozása</option>
+                    {existingDecks.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        Frissítés: {d.title} (haladás megtartásával)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {targetDeckId === 'new' && (
+                <div>
+                  <label htmlFor="deck-title-input" className="field-label">
+                    Pakli neve
+                  </label>
+                  <input
+                    id="deck-title-input"
+                    type="text"
+                    className="text-input"
+                    value={deckTitle}
+                    onChange={(e) => setDeckTitle(e.target.value)}
+                  />
+                </div>
+              )}
 
               {parsed.sheetNames.length > 1 && (
                 <div>
