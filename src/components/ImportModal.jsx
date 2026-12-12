@@ -46,6 +46,11 @@ export default function ImportModal({
     setMapping({ term: '', definition: '', example: '' });
   };
 
+  const handleClose = () => {
+    resetState();
+    onClose();
+  };
+
   const handleParsedData = (data, defaultTitle) => {
     setParsed(data);
     const firstSheet = data.sheetNames[0];
@@ -142,7 +147,7 @@ export default function ImportModal({
   const previewRows = currentSheetData ? currentSheetData.rows.slice(0, 3) : [];
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop" onClick={handleClose}>
       <div
         className="modal-panel modal-lg"
         onClick={(e) => e.stopPropagation()}
@@ -157,7 +162,7 @@ export default function ImportModal({
               Tölts fel Excel fájlt (.xlsx, .xls, .csv) vagy adj meg egy Google Táblázat linket.
             </p>
           </div>
-          <button className="icon-btn" onClick={onClose} aria-label="Bezárás">
+          <button className="icon-btn" onClick={handleClose} aria-label="Bezárás">
             <X size={20} />
           </button>
         </div>
@@ -208,7 +213,10 @@ export default function ImportModal({
                   type="file"
                   accept=".xlsx,.xls,.csv"
                   hidden
-                  onChange={(e) => handleFile(e.target.files?.[0])}
+                  onChange={(e) => {
+                    handleFile(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
                 />
                 <div className="dropzone-icon">
                   {loading ? <Loader2 size={28} className="spin" /> : <Upload size={28} />}
@@ -397,7 +405,8 @@ export default function ImportModal({
                 Másik fájl választása
               </button>
               <button className="btn btn-primary" onClick={handleConfirmImport}>
-                Pakli létrehozása ({currentSheetData.rows.length} kártya)
+                {targetDeckId === 'new' ? 'Pakli létrehozása' : 'Pakli frissítése'} (
+                {currentSheetData.rows.length} sor)
               </button>
             </div>
           </div>

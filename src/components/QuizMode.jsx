@@ -150,6 +150,7 @@ export default function QuizMode({ deck, onUpdateCard }) {
   if (!currentQ) return null;
 
   const countPresets = [5, 10, 20, 50].filter((n) => n < eligibleCount);
+  const effectiveCount = countPresets.includes(Number(questionCount)) ? questionCount : 'all';
 
   return (
     <div className="study-container">
@@ -176,7 +177,7 @@ export default function QuizMode({ deck, onUpdateCard }) {
           <select
             aria-label="Kérdések száma"
             className="text-input quiz-count-select"
-            value={questionCount}
+            value={effectiveCount}
             onChange={(e) => restart(quizType, e.target.value)}
           >
             {countPresets.map((n) => (

@@ -35,11 +35,21 @@ export default function AiExamMode({ deck, apiKey, model, onOpenSettings }) {
     setFinished(false);
 
     try {
-      const generated = await generateExamScenariosWithAI(apiKey, model, deck.cards);
-      if (!Array.isArray(generated) || generated.length === 0) {
+      const raw = await generateExamScenariosWithAI(apiKey, model, deck.cards);
+      const valid = Array.isArray(raw)
+        ? raw.filter(
+            (q) =>
+              q &&
+              typeof q.scenario === 'string' &&
+              Array.isArray(q.options) &&
+              q.options.length > 0 &&
+              typeof q.correctIndex === 'number'
+          )
+        : [];
+      if (valid.length === 0) {
         throw new Error('A Gemini nem adott vissza érvényes kérdéslistát.');
       }
-      setQuestions(generated);
+      setQuestions(valid);
     } catch (err) {
       setError(err.message || 'Hiba a vizsgakérdések generálása közben.');
     } finally {

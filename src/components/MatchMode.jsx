@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { RotateCcw, Timer, Trophy, Shuffle } from 'lucide-react';
 
 function createPairs(cards, pairCount = 6) {
@@ -21,6 +21,7 @@ export default function MatchMode({ deck }) {
   const [mistakes, setMistakes] = useState(0);
   const [elapsed, setElapsed] = useState(0);
   const [done, setDone] = useState(false);
+  const wrongTimerRef = useRef(null);
 
   const board = useMemo(
     () => createPairs(deck.cards, Math.min(6, deck.cards.length)),
@@ -29,12 +30,22 @@ export default function MatchMode({ deck }) {
   );
 
   useEffect(() => {
+    return () => {
+      if (wrongTimerRef.current) clearTimeout(wrongTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
     if (done) return;
     const timer = setInterval(() => setElapsed((t) => t + 1), 1000);
     return () => clearInterval(timer);
   }, [done, roundKey]);
 
   const restart = () => {
+    if (wrongTimerRef.current) {
+      clearTimeout(wrongTimerRef.current);
+      wrongTimerRef.current = null;
+    }
     setRoundKey((k) => k + 1);
     setSelectedTerm(null);
     setSelectedDef(null);
@@ -58,7 +69,9 @@ export default function MatchMode({ deck }) {
     } else {
       setMistakes((m) => m + 1);
       setWrongPair({ termUid: termItem.uid, defUid: defItem.uid });
-      setTimeout(() => {
+      if (wrongTimerRef.current) clearTimeout(wrongTimerRef.current);
+      wrongTimerRef.current = setTimeout(() => {
+        wrongTimerRef.current = null;
         setWrongPair(null);
         setSelectedTerm(null);
         setSelectedDef(null);

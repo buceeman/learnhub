@@ -117,6 +117,8 @@ export default function ActiveRecallMode({
     } catch (err) {
       const fallback = evaluateLocally();
       setResult(fallback);
+      const quality = fallback.score >= 85 ? 5 : fallback.isCorrect ? 4 : 1;
+      onUpdateCard(deck.id, card.id, { sm2: calculateSM2(card.sm2, quality) });
       setError(`AI értékelés sikertelen (${err.message}), helyi kiértékelés használva.`);
     } finally {
       setLoading(false);
@@ -169,7 +171,11 @@ export default function ActiveRecallMode({
       <div className="study-toolbar">
         <div className="study-meta">
           <span className="pill">
-            Kérdés: <strong>{(index % sessionCardIds.length) + 1} / {sessionCardIds.length}</strong>
+            Kérdés:{' '}
+            <strong>
+              {sessionCardIds.length > 0 ? (index % sessionCardIds.length) + 1 : 1} /{' '}
+              {Math.max(1, sessionCardIds.length)}
+            </strong>
           </span>
           <button
             type="button"

@@ -228,15 +228,25 @@ export function evaluateHungarianAnswerLocal(userAnswer, expectedAnswer, term = 
     }
   }
 
+  const userTokensAll = normalizeHu(userAnswer, true).split(' ').filter(Boolean);
+  const expectedTokensAll = normalizeHu(expectedAnswer, true).split(' ').filter(Boolean);
+  const userHasNegation = userTokensAll.some((w) => HU_NEGATIONS.has(w));
+  const expectedHasNegation = expectedTokensAll.some((w) => HU_NEGATIONS.has(w));
+  const negationMismatch = userHasNegation !== expectedHasNegation;
+
   const recall = matchedExpected / expectedWords.length;
   const precision = matchedUser / userWords.length;
-  const score = Math.min(100, Math.round((0.65 * recall + 0.35 * precision) * 100));
+  let score = Math.min(100, Math.round((0.65 * recall + 0.35 * precision) * 100));
 
   const minMatchesRequired = Math.min(2, expectedWords.length);
-  const isCorrect = score >= 65 && matchedExpected >= minMatchesRequired;
+  let isCorrect = score >= 65 && matchedExpected >= minMatchesRequired;
 
   let feedback = '';
-  if (score >= 80 && isCorrect) {
+  if (negationMismatch) {
+    score = Math.min(score, 40);
+    isCorrect = false;
+    feedback = 'Figyelj a tagadásra! A válaszod ellentétes értelmű az elvárt definícióval.';
+  } else if (score >= 80 && isCorrect) {
     feedback = 'Nagyon jó! A lényegi kulcselemeket pontosan felidézted.';
   } else if (isCorrect) {
     feedback = 'Elfogadható válasz! A fő gondolat megvan, de néhány részlet még pontosítható.';

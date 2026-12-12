@@ -34,8 +34,21 @@ const STORAGE_DECKS_KEY = 'learnhub_decks_v1';
 const STORAGE_SETTINGS_KEY = 'learnhub_settings_v1';
 const STORAGE_DAILY_KEY = 'learnhub_daily_v1';
 
+function formatLocalDate(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 function getTodayStr() {
-  return new Date().toISOString().slice(0, 10);
+  return formatLocalDate(new Date());
+}
+
+function getYesterdayStr() {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  return formatLocalDate(d);
 }
 
 const STUDY_MODES = [
@@ -75,7 +88,7 @@ export default function App() {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (parsed.date === today) return parsed;
-        const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+        const yesterday = getYesterdayStr();
         const streak = parsed.lastStudyDate === yesterday ? parsed.streak || 0 : 0;
         return { date: today, reviewed: 0, streak, lastStudyDate: parsed.lastStudyDate || null };
       }
@@ -91,8 +104,15 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [sampleLoading, setSampleLoading] = useState(false);
+  const [sampleError, setSampleError] = useState('');
+  const [now, setNow] = useState(() => Date.now());
   const [editingCardId, setEditingCardId] = useState(null);
   const [editDraft, setEditDraft] = useState({ term: '', definition: '', example: '' });
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60000);
+    return () => clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     try {
@@ -138,15 +158,16 @@ export default function App() {
     e.stopPropagation();
     const remaining = decks.filter((d) => d.id !== deckId);
     setDecks(remaining);
-    if (activeDeckId === deckId) {
+    if (activeDeck?.id === deckId) {
       setActiveDeckId(remaining[0]?.id || null);
+      setEditingCardId(null);
     }
   };
 
   const recordReview = () => {
     const today = getTodayStr();
+    const yesterday = getYesterdayStr();
     setDailyStats((prev) => {
-      const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
       const isSameDay = prev.date === today;
       const baseReviewed = isSameDay ? prev.reviewed : 0;
       let nextStreak = prev.streak || 0;
@@ -222,8 +243,12 @@ export default function App() {
 
   const handleQuickLoadSample = async () => {
     setSampleLoading(true);
+    setSampleError('');
     try {
       const res = await fetch(`${import.meta.env.BASE_URL}szocialpolitika-minta.xlsx`);
+      if (!res.ok) {
+        throw new Error('A mintafájl nem tölthető be.');
+      }
       const buffer = await res.arrayBuffer();
       const parsed = await parseSpreadsheetBuffer(buffer, 'Szociálpolitikai fogalmak');
       const sheetName = parsed.sheetNames[0];
@@ -237,6 +262,8 @@ export default function App() {
         createdAt: Date.now(),
         cards,
       });
+    } catch (err) {
+      setSampleError(err.message || 'Hiba történt a mintafájl betöltésekor.');
     } finally {
       setSampleLoading(false);
     }
@@ -250,7 +277,7 @@ export default function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `learnhub-mentes-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `learnhub-mentes-${getTodayStr()}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -338,7 +365,17 @@ export default function App() {
                   <li key={deck.id}>
                     <div
                       className={`deck-item ${isActive ? 'active' : ''}`}
-                      onClick={() => setActiveDeckId(deck.id)}
+                      onClick={() => {
+                        setActiveDeckId(deck.id);
+                        setEditingCardId(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setActiveDeckId(deck.id);
+                          setEditingCardId(null);
+                        }
+                      }}
                       role="button"
                       tabIndex={0}
                     >
@@ -407,6 +444,8 @@ export default function App() {
                 </button>
               </div>
 
+              {sampleError && <p className="inline-error">{sampleError}</p>}
+
               <div className="method-cards">
                 <div className="method-card">
                   <strong>SM-2 Időközönkénti ismétlés</strong>
@@ -454,10 +493,9 @@ export default function App() {
                     onChange={(e) => handleSetExamDate(activeDeck.id, e.target.value)}
                   />
                   {activeDeck.examDate && (() => {
-                    const diffDays = Math.ceil(
-                      (new Date(activeDeck.examDate).setHours(23, 59, 59, 999) - Date.now()) /
-                        86400000
-                    );
+                    const [ey, em, ed] = activeDeck.examDate.split('-').map(Number);
+                    const examEnd = new Date(ey, em - 1, ed, 23, 59, 59, 999).getTime();
+                    const diffDays = Math.ceil((examEnd - now) / 86400000);
                     if (diffDays <= 0) {
                       return <span className="pill due-highlight">Ma / elmúlt</span>;
                     }
@@ -495,6 +533,7 @@ export default function App() {
               <div className="mode-stage">
                 {activeMode === 'flashcards' && (
                   <FlashcardMode
+                    key={activeDeck.id}
                     deck={activeDeck}
                     onUpdateCard={handleUpdateCard}
                     apiKey={settings.apiKey}
@@ -505,6 +544,7 @@ export default function App() {
                 )}
                 {activeMode === 'recall' && (
                   <ActiveRecallMode
+                    key={activeDeck.id}
                     deck={activeDeck}
                     onUpdateCard={handleUpdateCard}
                     apiKey={settings.apiKey}
@@ -520,11 +560,12 @@ export default function App() {
                   />
                 )}
                 {activeMode === 'quiz' && (
-                  <QuizMode deck={activeDeck} onUpdateCard={handleUpdateCard} />
+                  <QuizMode key={activeDeck.id} deck={activeDeck} onUpdateCard={handleUpdateCard} />
                 )}
-                {activeMode === 'match' && <MatchMode deck={activeDeck} />}
+                {activeMode === 'match' && <MatchMode key={activeDeck.id} deck={activeDeck} />}
                 {activeMode === 'ai-exam' && (
                   <AiExamMode
+                    key={activeDeck.id}
                     deck={activeDeck}
                     apiKey={settings.apiKey}
                     model={settings.model}
@@ -685,15 +726,17 @@ export default function App() {
         existingDecks={decks}
       />
 
-      <SettingsModal
-        isOpen={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        apiKey={settings.apiKey}
-        model={settings.model}
-        onSaveSettings={setSettings}
-        onExportBackup={handleExportBackup}
-        onImportBackup={handleImportBackup}
-      />
+      {settingsOpen && (
+        <SettingsModal
+          isOpen={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          apiKey={settings.apiKey}
+          model={settings.model}
+          onSaveSettings={setSettings}
+          onExportBackup={handleExportBackup}
+          onImportBackup={handleImportBackup}
+        />
+      )}
     </div>
   );
 }

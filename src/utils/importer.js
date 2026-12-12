@@ -39,9 +39,12 @@ export async function parseSpreadsheetBuffer(arrayBuffer, fileName = 'Táblázat
 
     if (headerRowIdx >= matrix.length) continue;
 
+    const headerCounts = new Map();
     const rawHeaders = matrix[headerRowIdx].map((h, i) => {
-      const val = String(h || '').trim();
-      return val || `Oszlop ${i + 1}`;
+      const base = String(h || '').trim() || `Oszlop ${i + 1}`;
+      const count = (headerCounts.get(base) || 0) + 1;
+      headerCounts.set(base, count);
+      return count === 1 ? base : `${base} (${count})`;
     });
 
     const rows = matrix
@@ -114,7 +117,12 @@ export async function fetchGoogleSheet(url) {
   }
 
   const text = await response.text();
-  if (text.trim().startsWith('<!DOCTYPE html') || text.includes('ServiceLogin')) {
+  const lowerStart = text.trim().slice(0, 200).toLowerCase();
+  if (
+    lowerStart.startsWith('<!doctype html') ||
+    lowerStart.startsWith('<html') ||
+    text.includes('ServiceLogin')
+  ) {
     throw new Error(
       'A táblázat privát. Állítsd a Google Táblázat megosztását „Bárki, aki rendelkezik a linkkel” módra.'
     );

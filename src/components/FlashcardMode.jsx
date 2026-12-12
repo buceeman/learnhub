@@ -42,12 +42,18 @@ export default function FlashcardMode({
   const [sessionIndex, setSessionIndex] = useState(0);
   const [mnemonicLoading, setMnemonicLoading] = useState(false);
   const [mnemonicError, setMnemonicError] = useState('');
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60000);
+    return () => clearInterval(timer);
+  }, []);
 
   const hardCount = useMemo(() => deck.cards.filter(isHardCard).length, [deck.cards]);
 
-  // Build queue: due cards first, all cards, or hard cards
-  const queue = useMemo(() => {
-    const now = Date.now();
+  // Freeze session card order per filterMode/shuffleSeed so rating a card doesn't
+  // remove it mid-session and skip the next card.
+  const sessionCardIds = useMemo(() => {
     let base;
     if (filterMode === 'hard') {
       base = deck.cards.filter(isHardCard);
@@ -58,11 +64,18 @@ export default function FlashcardMode({
       base = due.length > 0 ? due : [...deck.cards];
     }
 
-    if (shuffleSeed > 0) {
-      return shuffleArray(base);
-    }
-    return base.sort((a, b) => (a.sm2?.nextReview || 0) - (b.sm2?.nextReview || 0));
-  }, [deck.cards, filterMode, shuffleSeed]);
+    const ordered =
+      shuffleSeed > 0
+        ? shuffleArray(base)
+        : [...base].sort((a, b) => (a.sm2?.nextReview || 0) - (b.sm2?.nextReview || 0));
+    return ordered.map((c) => c.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deck.id, filterMode, shuffleSeed]);
+
+  const queue = useMemo(() => {
+    const cardMap = new Map(deck.cards.map((c) => [c.id, c]));
+    return sessionCardIds.map((id) => cardMap.get(id)).filter(Boolean);
+  }, [deck.cards, sessionCardIds]);
 
   const currentCard = queue[sessionIndex % Math.max(1, queue.length)];
 
@@ -71,6 +84,7 @@ export default function FlashcardMode({
       if (!currentCard) return;
       const updatedSm2 = calculateSM2(currentCard.sm2, quality);
       onUpdateCard(deck.id, currentCard.id, { sm2: updatedSm2 });
+      setNow(Date.now());
       setFlipped(false);
       setMnemonicError('');
       setSessionIndex((idx) => (idx + 1 >= queue.length ? 0 : idx + 1));
@@ -135,7 +149,6 @@ export default function FlashcardMode({
     );
   }
 
-  const now = Date.now();
   const dueRemaining = deck.cards.filter((c) => (c.sm2?.nextReview || 0) <= now).length;
 
   const previewIntervals = {
