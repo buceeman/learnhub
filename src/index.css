@@ -1449,6 +1449,67 @@ kbd {
   color: var(--text-secondary);
 }
 
+.sync-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sync-section-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.sync-section-header strong {
+  display: block;
+  font-size: 0.92rem;
+}
+
+.sync-section-header span {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.checkbox-row input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent-primary);
+  cursor: pointer;
+}
+
+.sync-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--bg-subtle);
+  padding: 3px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+}
+
+.sync-group .btn {
+  padding: 5px 9px;
+  font-size: 0.8rem;
+}
+
+.text-accent-primary {
+  color: var(--accent-primary);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
 .modal-actions {
   display: flex;
   justify-content: flex-end;

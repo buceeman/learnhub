@@ -8,22 +8,39 @@ import {
   Download,
   Upload,
   ShieldCheck,
+  Cloud,
+  CloudUpload,
+  CloudDownload,
 } from 'lucide-react';
 import { DEFAULT_GEMINI_MODEL, testGeminiConnection } from '../utils/gemini';
+import { testGithubToken } from '../utils/gistSync';
 
 export default function SettingsModal({
   isOpen,
   onClose,
   apiKey,
   model,
+  githubToken,
+  gistId,
+  autoSync,
+  lastSyncedAt,
   onSaveSettings,
   onExportBackup,
   onImportBackup,
+  onPushGist,
+  onPullGist,
 }) {
   const [keyInput, setKeyInput] = useState(apiKey || '');
   const [modelInput, setModelInput] = useState(model || DEFAULT_GEMINI_MODEL);
+  const [ghTokenInput, setGhTokenInput] = useState(githubToken || '');
+  const [gistIdInput, setGistIdInput] = useState(gistId || '');
+  const [autoSyncInput, setAutoSyncInput] = useState(Boolean(autoSync));
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState(null);
+  const [ghTesting, setGhTesting] = useState(false);
+  const [ghTestResult, setGhTestResult] = useState(null);
+  const [syncBusy, setSyncBusy] = useState(''); // 'push' | 'pull' | ''
+  const [syncMsg, setSyncMsg] = useState(null);
   const [backupMsg, setBackupMsg] = useState('');
   const restoreInputRef = useRef(null);
 
@@ -39,6 +56,54 @@ export default function SettingsModal({
       setTestResult({ ok: false, message: err.message });
     } finally {
       setTesting(false);
+    }
+  };
+
+  const handleTestGithub = async () => {
+    setGhTesting(true);
+    setGhTestResult(null);
+    try {
+      const user = await testGithubToken(ghTokenInput);
+      setGhTestResult({ ok: true, message: `Sikeres kapcsolat: @${user.login}` });
+    } catch (err) {
+      setGhTestResult({ ok: false, message: err.message });
+    } finally {
+      setGhTesting(false);
+    }
+  };
+
+  const handlePush = async () => {
+    setSyncBusy('push');
+    setSyncMsg(null);
+    try {
+      const result = await onPushGist?.(ghTokenInput.trim(), gistIdInput.trim());
+      if (result?.gistId) {
+        setGistIdInput(result.gistId);
+      }
+      setSyncMsg({ ok: true, message: 'Paklik sikeresen feltöltve a GitHub Gist-be!' });
+    } catch (err) {
+      setSyncMsg({ ok: false, message: err.message || 'Hiba a feltöltés során.' });
+    } finally {
+      setSyncBusy('');
+    }
+  };
+
+  const handlePull = async () => {
+    setSyncBusy('pull');
+    setSyncMsg(null);
+    try {
+      const result = await onPullGist?.(ghTokenInput.trim(), gistIdInput.trim());
+      if (result?.gistId) {
+        setGistIdInput(result.gistId);
+      }
+      setSyncMsg({
+        ok: true,
+        message: `Sikeresen letöltve: ${result?.deckCount ?? 0} pakli.`,
+      });
+    } catch (err) {
+      setSyncMsg({ ok: false, message: err.message || 'Hiba a letöltés során.' });
+    } finally {
+      setSyncBusy('');
     }
   };
 
@@ -67,6 +132,9 @@ export default function SettingsModal({
       ...prev,
       apiKey: keyInput.trim(),
       model: modelInput.trim() || DEFAULT_GEMINI_MODEL,
+      githubToken: ghTokenInput.trim(),
+      gistId: gistIdInput.trim(),
+      autoSync: autoSyncInput,
     }));
     onClose();
   };
@@ -84,7 +152,7 @@ export default function SettingsModal({
           <div>
             <h2 id="settings-modal-title">AI és Beállítások</h2>
             <p className="modal-subtitle">
-              Gemini API kulcs beállítása és tanulási adatok mentése / visszatöltése.
+              Gemini API kulcs, felhő szinkronizáció és helyi mentés beállításai.
             </p>
           </div>
           <button className="icon-btn" onClick={onClose} aria-label="Bezárás">
@@ -151,10 +219,129 @@ export default function SettingsModal({
 
           <div className="divider" />
 
+          <div className="sync-section">
+            <div className="sync-section-header">
+              <Cloud size={17} className="text-accent-primary" />
+              <div>
+                <strong>Felhő szinkronizáció (GitHub Gist)</strong>
+                <span>
+                  Mentsd el a paklijaidat és az SM-2 haladásodat privát GitHub Gist-be, hogy minden
+                  eszközödön elérd őket.
+                </span>
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="github-token-input" className="field-label">
+                GitHub Personal Access Token (<code>gist</code> jogosultság)
+              </label>
+              <div className="input-row">
+                <div className="input-with-icon">
+                  <Key size={16} />
+                  <input
+                    id="github-token-input"
+                    type="password"
+                    className="text-input mono-input"
+                    placeholder="ghp_... vagy github_pat_..."
+                    value={ghTokenInput}
+                    onChange={(e) => setGhTokenInput(e.target.value)}
+                  />
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={handleTestGithub}
+                  disabled={ghTesting || !ghTokenInput.trim()}
+                >
+                  {ghTesting ? <Loader2 size={16} className="spin" /> : 'Tesztelés'}
+                </button>
+              </div>
+              <p className="field-help">
+                Másik eszközön elég csak ugyanazt a tokent megadni — a rendszer automatikusan
+                megkeresi a mentett LearnHub Gist-et.
+              </p>
+            </div>
+
+            {ghTestResult && (
+              <div className={ghTestResult.ok ? 'alert-success' : 'alert-error'}>
+                {ghTestResult.ok ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
+                <span>{ghTestResult.message}</span>
+              </div>
+            )}
+
+            <div>
+              <label htmlFor="gist-id-input" className="field-label">
+                Gist azonosító (opcionális — automatikusan kitöltődik)
+              </label>
+              <input
+                id="gist-id-input"
+                type="text"
+                className="text-input mono-input"
+                placeholder="Üresen hagyva automatikusan megkeresi vagy létrehozza"
+                value={gistIdInput}
+                onChange={(e) => setGistIdInput(e.target.value)}
+              />
+            </div>
+
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={autoSyncInput}
+                onChange={(e) => setAutoSyncInput(e.target.checked)}
+              />
+              <span>Automatikus feltöltés a felhőbe változtatáskor</span>
+            </label>
+
+            <div className="backup-actions">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handlePush}
+                disabled={Boolean(syncBusy) || !ghTokenInput.trim()}
+              >
+                {syncBusy === 'push' ? (
+                  <Loader2 size={14} className="spin" />
+                ) : (
+                  <CloudUpload size={14} />
+                )}
+                Feltöltés felhőbe (Push)
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handlePull}
+                disabled={Boolean(syncBusy) || !ghTokenInput.trim()}
+              >
+                {syncBusy === 'pull' ? (
+                  <Loader2 size={14} className="spin" />
+                ) : (
+                  <CloudDownload size={14} />
+                )}
+                Letöltés felhőből (Pull)
+              </button>
+            </div>
+
+            {lastSyncedAt && (
+              <p className="field-help">
+                Utolsó szinkronizálás:{' '}
+                <strong>{new Date(lastSyncedAt).toLocaleString('hu-HU')}</strong>
+              </p>
+            )}
+
+            {syncMsg && (
+              <div className={syncMsg.ok ? 'alert-success' : 'alert-error'}>
+                {syncMsg.ok ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
+                <span>{syncMsg.message}</span>
+              </div>
+            )}
+          </div>
+
+          <div className="divider" />
+
           <div className="backup-row">
             <div>
-              <strong>Tanulási előzmények mentése és visszatöltése</strong>
-              <span>Exportáld vagy töltsd vissza a paklijaidat és az SM-2 haladásodat.</span>
+              <strong>Helyi mentés és visszatöltés (.json)</strong>
+              <span>Exportáld vagy töltsd vissza a paklijaidat fájlként is.</span>
             </div>
             <div className="backup-actions">
               <button type="button" className="btn btn-secondary btn-sm" onClick={onExportBackup}>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   BookOpen,
   Plus,
@@ -18,10 +18,14 @@ import {
   Pencil,
   Check,
   X,
+  CloudUpload,
+  CloudDownload,
+  Loader2,
 } from 'lucide-react';
 import { DEFAULT_GEMINI_MODEL } from './utils/gemini';
 import { getDeckStats } from './utils/sm2';
 import { parseSpreadsheetBuffer, detectColumnMapping, buildCardsFromRows } from './utils/importer';
+import { pushToGist, pullFromGist } from './utils/gistSync';
 import ImportModal from './components/ImportModal';
 import SettingsModal from './components/SettingsModal';
 import FlashcardMode from './components/FlashcardMode';
@@ -71,13 +75,20 @@ export default function App() {
   });
 
   const [settings, setSettings] = useState(() => {
+    const defaults = {
+      apiKey: '',
+      model: DEFAULT_GEMINI_MODEL,
+      useAiGrading: true,
+      githubToken: '',
+      gistId: '',
+      autoSync: false,
+      lastSyncedAt: null,
+    };
     try {
       const saved = localStorage.getItem(STORAGE_SETTINGS_KEY);
-      return saved
-        ? { useAiGrading: true, ...JSON.parse(saved) }
-        : { apiKey: '', model: DEFAULT_GEMINI_MODEL, useAiGrading: true };
+      return saved ? { ...defaults, ...JSON.parse(saved) } : defaults;
     } catch {
-      return { apiKey: '', model: DEFAULT_GEMINI_MODEL, useAiGrading: true };
+      return defaults;
     }
   });
 
@@ -282,7 +293,7 @@ export default function App() {
     URL.revokeObjectURL(url);
   };
 
-  const handleImportBackup = (data) => {
+  const handleImportBackup = useCallback((data) => {
     if (Array.isArray(data.decks)) {
       setDecks(data.decks);
       setActiveDeckId(data.decks[0]?.id || null);
@@ -290,7 +301,104 @@ export default function App() {
     if (data.dailyStats && data.dailyStats.date === getTodayStr()) {
       setDailyStats(data.dailyStats);
     }
-  };
+  }, []);
+
+  const [syncBusy, setSyncBusy] = useState(''); // 'push' | 'pull' | ''
+  const [syncNotice, setSyncNotice] = useState('');
+  const isFirstRenderRef = useRef(true);
+  const skipNextAutoSyncRef = useRef(false);
+
+  const handlePushGist = useCallback(
+    async (tokenOverride, gistIdOverride) => {
+      const token = (tokenOverride ?? settings.githubToken ?? '').trim();
+      const targetGistId = (gistIdOverride ?? settings.gistId ?? '').trim();
+      setSyncBusy('push');
+      setSyncNotice('');
+      try {
+        const result = await pushToGist({
+          token,
+          gistId: targetGistId,
+          payload: {
+            version: 1,
+            decks,
+            dailyStats,
+            syncedAt: Date.now(),
+          },
+        });
+        setSettings((prev) => ({
+          ...prev,
+          githubToken: token,
+          gistId: result.gistId,
+          lastSyncedAt: result.updatedAt,
+        }));
+        setSyncNotice('Felhőbe mentve');
+        return result;
+      } catch (err) {
+        setSyncNotice(err.message || 'Szinkron hiba');
+        throw err;
+      } finally {
+        setSyncBusy('');
+      }
+    },
+    [settings.githubToken, settings.gistId, decks, dailyStats]
+  );
+
+  const handlePullGist = useCallback(
+    async (tokenOverride, gistIdOverride) => {
+      const token = (tokenOverride ?? settings.githubToken ?? '').trim();
+      const targetGistId = (gistIdOverride ?? settings.gistId ?? '').trim();
+      setSyncBusy('pull');
+      setSyncNotice('');
+      try {
+        const result = await pullFromGist({
+          token,
+          gistId: targetGistId,
+        });
+        skipNextAutoSyncRef.current = true;
+        handleImportBackup(result.data);
+        setSettings((prev) => ({
+          ...prev,
+          githubToken: token,
+          gistId: result.gistId,
+          lastSyncedAt: result.updatedAt,
+        }));
+        setSyncNotice(`Letöltve (${result.data.decks.length} pakli)`);
+        return {
+          ...result,
+          deckCount: result.data.decks.length,
+        };
+      } catch (err) {
+        setSyncNotice(err.message || 'Letöltési hiba');
+        throw err;
+      } finally {
+        setSyncBusy('');
+      }
+    },
+    [settings.githubToken, settings.gistId, handleImportBackup]
+  );
+
+  // Auto-push to GitHub Gist when decks or dailyStats change (debounced)
+  useEffect(() => {
+    if (isFirstRenderRef.current) {
+      isFirstRenderRef.current = false;
+      return;
+    }
+    if (skipNextAutoSyncRef.current) {
+      skipNextAutoSyncRef.current = false;
+      return;
+    }
+    if (!settings.autoSync || !settings.githubToken?.trim()) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      handlePushGist().catch(() => {
+        // Error notice is already captured in syncNotice
+      });
+    }, 3000);
+
+    return () => clearTimeout(timer);
+  }, [decks, dailyStats, settings.autoSync, settings.githubToken, handlePushGist]);
 
   const filteredCards = useMemo(() => {
     if (!activeDeck) return [];
@@ -325,6 +433,38 @@ export default function App() {
               {dailyStats.streak > 0 ? ` · ${dailyStats.streak} nap` : ''}
             </span>
           </span>
+          {settings.githubToken && (
+            <div className="sync-group" title={syncNotice || 'GitHub Gist felhő szinkronizáció'}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => handlePushGist().catch(() => {})}
+                disabled={Boolean(syncBusy)}
+                title="Feltöltés felhőbe (Push)"
+              >
+                {syncBusy === 'push' ? (
+                  <Loader2 size={14} className="spin" />
+                ) : (
+                  <CloudUpload size={14} />
+                )}
+                <span>Mentés</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => handlePullGist().catch(() => {})}
+                disabled={Boolean(syncBusy)}
+                title="Letöltés felhőből (Pull)"
+              >
+                {syncBusy === 'pull' ? (
+                  <Loader2 size={14} className="spin" />
+                ) : (
+                  <CloudDownload size={14} />
+                )}
+                <span>Betöltés</span>
+              </button>
+            </div>
+          )}
           <button
             id="btn-open-import"
             className="btn btn-primary"
@@ -339,8 +479,8 @@ export default function App() {
             onClick={() => setSettingsOpen(true)}
           >
             <Settings size={16} />
-            <span>{settings.apiKey ? 'Gemini Aktív' : 'API kulcs'}</span>
-            {settings.apiKey && <span className="status-dot" />}
+            <span>{settings.apiKey ? 'Gemini Aktív' : 'Beállítások'}</span>
+            {(settings.apiKey || settings.githubToken) && <span className="status-dot" />}
           </button>
         </div>
       </header>
@@ -732,9 +872,15 @@ export default function App() {
           onClose={() => setSettingsOpen(false)}
           apiKey={settings.apiKey}
           model={settings.model}
+          githubToken={settings.githubToken}
+          gistId={settings.gistId}
+          autoSync={settings.autoSync}
+          lastSyncedAt={settings.lastSyncedAt}
           onSaveSettings={setSettings}
           onExportBackup={handleExportBackup}
           onImportBackup={handleImportBackup}
+          onPushGist={handlePushGist}
+          onPullGist={handlePullGist}
         />
       )}
     </div>
