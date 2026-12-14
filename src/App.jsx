@@ -25,7 +25,7 @@ import {
 import { DEFAULT_GEMINI_MODEL } from './utils/gemini';
 import { getDeckStats } from './utils/sm2';
 import { parseSpreadsheetBuffer, detectColumnMapping, buildCardsFromRows } from './utils/importer';
-import { pushToGist, pullFromGist } from './utils/gistSync';
+import { pushToGist, pullFromGist, mergeDecks, mergeDailyStats } from './utils/gistSync';
 import ImportModal from './components/ImportModal';
 import SettingsModal from './components/SettingsModal';
 import FlashcardMode from './components/FlashcardMode';
@@ -355,17 +355,28 @@ export default function App() {
           gistId: targetGistId,
         });
         skipNextAutoSyncRef.current = true;
-        handleImportBackup(result.data);
+        let mergedCount = result.data.decks.length;
+        setDecks((prev) => {
+          const merged = mergeDecks(prev, result.data.decks);
+          mergedCount = merged.length;
+          return merged;
+        });
+        setActiveDeckId((prevId) => prevId || result.data.decks[0]?.id || null);
+        if (result.data.dailyStats) {
+          setDailyStats((prev) =>
+            mergeDailyStats(prev, result.data.dailyStats, getTodayStr())
+          );
+        }
         setSettings((prev) => ({
           ...prev,
           githubToken: token,
           gistId: result.gistId,
           lastSyncedAt: result.updatedAt,
         }));
-        setSyncNotice(`Letöltve (${result.data.decks.length} pakli)`);
+        setSyncNotice(`Összefésülve (${mergedCount} pakli)`);
         return {
           ...result,
-          deckCount: result.data.decks.length,
+          deckCount: mergedCount,
         };
       } catch (err) {
         setSyncNotice(err.message || 'Letöltési hiba');
@@ -374,7 +385,7 @@ export default function App() {
         setSyncBusy('');
       }
     },
-    [settings.githubToken, settings.gistId, handleImportBackup]
+    [settings.githubToken, settings.gistId]
   );
 
   // Auto-push to GitHub Gist when decks or dailyStats change (debounced)

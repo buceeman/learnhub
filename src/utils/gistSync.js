@@ -164,3 +164,116 @@ export async function pullFromGist({ token, gistId }) {
     updatedAt: gist.updated_at || new Date().toISOString(),
   };
 }
+
+function pickNewerSm2(localSm2, remoteSm2) {
+  if (!localSm2) return remoteSm2;
+  if (!remoteSm2) return localSm2;
+  const localTime = localSm2.lastReviewed || 0;
+  const remoteTime = remoteSm2.lastReviewed || 0;
+  if (remoteTime !== localTime) {
+    return remoteTime > localTime ? remoteSm2 : localSm2;
+  }
+  return (remoteSm2.totalReviews || 0) >= (localSm2.totalReviews || 0) ? remoteSm2 : localSm2;
+}
+
+function mergeCards(localCards = [], remoteCards = []) {
+  const norm = (s) => String(s || '').trim().toLowerCase();
+  const merged = [];
+  const matchedLocalIndices = new Set();
+
+  for (const rCard of remoteCards) {
+    let localIdx = localCards.findIndex(
+      (l, idx) => !matchedLocalIndices.has(idx) && l.id && rCard.id && l.id === rCard.id
+    );
+    if (localIdx === -1) {
+      const rKey = norm(rCard.term);
+      localIdx = localCards.findIndex(
+        (l, idx) => !matchedLocalIndices.has(idx) && norm(l.term) === rKey
+      );
+    }
+
+    if (localIdx !== -1) {
+      matchedLocalIndices.add(localIdx);
+      const lCard = localCards[localIdx];
+      merged.push({
+        ...lCard,
+        ...rCard,
+        example: rCard.example || lCard.example || '',
+        sm2: pickNewerSm2(lCard.sm2, rCard.sm2),
+      });
+    } else {
+      merged.push(rCard);
+    }
+  }
+
+  localCards.forEach((lCard, idx) => {
+    if (!matchedLocalIndices.has(idx)) {
+      merged.push(lCard);
+    }
+  });
+
+  return merged;
+}
+
+/**
+ * Smartly merges local and remote (Gist) decks:
+ * - Preserves local-only and remote-only decks
+ * - Matches decks by id or normalized title and merges their cards
+ * - For matching cards, keeps whichever SM-2 progress was reviewed more recently
+ */
+export function mergeDecks(localDecks = [], remoteDecks = []) {
+  const norm = (s) => String(s || '').trim().toLowerCase();
+  const merged = [];
+  const matchedLocalIndices = new Set();
+
+  for (const rDeck of remoteDecks) {
+    let localIdx = localDecks.findIndex(
+      (l, idx) => !matchedLocalIndices.has(idx) && l.id && rDeck.id && l.id === rDeck.id
+    );
+    if (localIdx === -1) {
+      const rTitle = norm(rDeck.title);
+      localIdx = localDecks.findIndex(
+        (l, idx) => !matchedLocalIndices.has(idx) && norm(l.title) === rTitle
+      );
+    }
+
+    if (localIdx !== -1) {
+      matchedLocalIndices.add(localIdx);
+      const lDeck = localDecks[localIdx];
+      merged.push({
+        ...lDeck,
+        ...rDeck,
+        examDate: rDeck.examDate || lDeck.examDate || '',
+        cards: mergeCards(lDeck.cards, rDeck.cards),
+      });
+    } else {
+      merged.push(rDeck);
+    }
+  }
+
+  localDecks.forEach((lDeck, idx) => {
+    if (!matchedLocalIndices.has(idx)) {
+      merged.push(lDeck);
+    }
+  });
+
+  return merged;
+}
+
+/**
+ * Merges daily study stats for the current day, keeping the highest review count and streak.
+ */
+export function mergeDailyStats(localStats, remoteStats, todayStr) {
+  if (!remoteStats || remoteStats.date !== todayStr) {
+    return localStats;
+  }
+  if (!localStats || localStats.date !== todayStr) {
+    return remoteStats;
+  }
+  return {
+    date: todayStr,
+    reviewed: Math.max(localStats.reviewed || 0, remoteStats.reviewed || 0),
+    streak: Math.max(localStats.streak || 0, remoteStats.streak || 0),
+    lastStudyDate: remoteStats.lastStudyDate || localStats.lastStudyDate || null,
+  };
+}
